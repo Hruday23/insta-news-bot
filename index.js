@@ -432,8 +432,24 @@ async function publishToInstagram(imageUrl, caption) {
   return publishData.id;
 }
 
-const { execFileSync } = require("child_process");
-const path = require("path");
+import { execFileSync } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+function getPythonCommand() {
+  for (const cmd of ["python3", "python"]) {
+    try {
+      execFileSync(cmd, ["--version"], { stdio: "ignore" });
+      return cmd;
+    } catch {
+      // try next candidate
+    }
+  }
+  return "python";
+}
 
 function isDuplicateStory({ title, url = "", summary = "", niche = "general" }) {
   const historyPath = path.join(__dirname, `dedup-${niche}.json`);
@@ -455,7 +471,7 @@ function isDuplicateStory({ title, url = "", summary = "", niche = "general" }) 
     "print(json.dumps({'dup': dup, 'reason': reason}))",
   ].join("\n");
 
-  const out = execFileSync("python", ["-c", pyCode], {
+  const out = execFileSync(getPythonCommand(), ["-c", pyCode], {
     cwd: __dirname,
     input: JSON.stringify({ title, url, summary, historyPath }),
     encoding: "utf-8",
@@ -479,7 +495,7 @@ function recordPublishedStory({ title, url = "", summary = "", niche = "general"
     ")",
   ].join("\n");
 
-  execFileSync("python", ["-c", pyCode], {
+  execFileSync(getPythonCommand(), ["-c", pyCode], {
     cwd: __dirname,
     input: JSON.stringify({ title, url, summary, historyPath }),
     encoding: "utf-8",
