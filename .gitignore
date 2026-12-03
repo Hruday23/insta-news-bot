@@ -2,3 +2,6 @@
 .env
 latest_news*.jpg
 setTimeout(r
+
+__pycache__/
+*.py[cod]

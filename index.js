@@ -1,4 +1,4 @@
-﻿import 'dotenv/config';
+import 'dotenv/config';
 import fs from 'fs';
 import Parser from 'rss-parser';
 import { GoogleGenAI, Type } from '@google/genai';
@@ -432,6 +432,61 @@ async function publishToInstagram(imageUrl, caption) {
   return publishData.id;
 }
 
+const { execFileSync } = require("child_process");
+const path = require("path");
+
+function isDuplicateStory({ title, url = "", summary = "", niche = "general" }) {
+  const historyPath = path.join(__dirname, `dedup-${niche}.json`);
+  const pyCode = [
+    "import json, sys",
+    "from pathlib import Path",
+    "from dedup_news import is_duplicate_news",
+    "d = json.loads(sys.stdin.read())",
+    "dup, reason = is_duplicate_news(",
+    "  title=d.get('title', ''),",
+    "  url=d.get('url') or None,",
+    "  summary=d.get('summary', ''),",
+    "  history_file=Path(d['historyPath']),",
+    "  retention_days=21,",
+    "  jaccard_threshold=0.62,",
+    "  seq_threshold=0.78,",
+    "  same_topic_cooldown_hours=72,",
+    ")",
+    "print(json.dumps({'dup': dup, 'reason': reason}))",
+  ].join("\n");
+
+  const out = execFileSync("python", ["-c", pyCode], {
+    cwd: __dirname,
+    input: JSON.stringify({ title, url, summary, historyPath }),
+    encoding: "utf-8",
+  });
+  return JSON.parse(out.trim());
+}
+
+function recordPublishedStory({ title, url = "", summary = "", niche = "general" }) {
+  const historyPath = path.join(__dirname, `dedup-${niche}.json`);
+  const pyCode = [
+    "import json, sys",
+    "from pathlib import Path",
+    "from dedup_news import record_posted_news",
+    "d = json.loads(sys.stdin.read())",
+    "record_posted_news(",
+    "  title=d.get('title', ''),",
+    "  url=d.get('url') or None,",
+    "  summary=d.get('summary', ''),",
+    "  history_file=Path(d['historyPath']),",
+    "  retention_days=21,",
+    ")",
+  ].join("\n");
+
+  execFileSync("python", ["-c", pyCode], {
+    cwd: __dirname,
+    input: JSON.stringify({ title, url, summary, historyPath }),
+    encoding: "utf-8",
+  });
+}
+
+
 async function checkAndPostNews() {
   const state = getState();
   const selectedPool = FEEDS_BY_NICHE[activeNiche] || NICHE_FEEDS;
@@ -451,6 +506,16 @@ async function checkAndPostNews() {
       for (const item of latestItems) {
         if (!item.link || state.links.includes(item.link)) continue;
         if (!isFreshRelevantArticle(item, feedSource.key)) continue;
+        const dedupCheck = isDuplicateStory({
+          title: item.title || "",
+          url: item.link || "",
+          summary: item.contentSnippet || "",
+          niche: feedSource.niche || "general",
+        });
+        if (dedupCheck.dup) {
+          console.log(`Skipping duplicate [${feedSource.niche}] (${dedupCheck.reason}): ${item.title}`);
+          continue;
+        }
 
         try {
           console.log(`New [${feedSource.niche}] story: ${item.title}`);
