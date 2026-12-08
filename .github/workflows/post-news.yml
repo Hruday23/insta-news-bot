@@ -2,7 +2,6 @@ name: Insta News Bot (Posts & Reels)
 
 on:
   schedule:
-    # Runs every 2 hours
     - cron: '0 */2 * * *'
   workflow_dispatch:
     inputs:
@@ -48,7 +47,7 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
 
-      - name: Publish Static Image Posts
+      - name: Publish Static Image Posts (Per-Niche Isolated)
         if: ${{ github.event.inputs.mode != 'reel' }}
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -59,11 +58,11 @@ jobs:
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
         run: |
           NICHE="${{ github.event.inputs.niche || 'all' }}"
-          if [ "$NICHE" = "all" ] || [ "$NICHE" = "cricket" ]; then npm run post:cricket; fi
-          if [ "$NICHE" = "all" ] || [ "$NICHE" = "tech" ]; then npm run post:tech; fi
-          if [ "$NICHE" = "all" ] || [ "$NICHE" = "viral" ]; then npm run post:viral; fi
+          if [ "$NICHE" = "all" ] || [ "$NICHE" = "cricket" ]; then npm run post:cricket || true; sleep 8; fi
+          if [ "$NICHE" = "all" ] || [ "$NICHE" = "tech" ]; then npm run post:tech || true; sleep 8; fi
+          if [ "$NICHE" = "all" ] || [ "$NICHE" = "viral" ]; then npm run post:viral || true; sleep 8; fi
 
-      - name: Publish Instagram Reels
+      - name: Publish Instagram Reels (Per-Niche Isolated)
         if: ${{ github.event.inputs.mode != 'post' }}
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -74,9 +73,9 @@ jobs:
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
         run: |
           NICHE="${{ github.event.inputs.niche || 'all' }}"
-          if [ "$NICHE" = "all" ] || [ "$NICHE" = "cricket" ]; then npm run reel:cricket; fi
-          if [ "$NICHE" = "all" ] || [ "$NICHE" = "tech" ]; then npm run reel:tech; fi
-          if [ "$NICHE" = "all" ] || [ "$NICHE" = "viral" ]; then npm run reel:viral; fi
+          if [ "$NICHE" = "all" ] || [ "$NICHE" = "cricket" ]; then npm run reel:cricket || true; sleep 8; fi
+          if [ "$NICHE" = "all" ] || [ "$NICHE" = "tech" ]; then npm run reel:tech || true; sleep 8; fi
+          if [ "$NICHE" = "all" ] || [ "$NICHE" = "viral" ]; then npm run reel:viral || true; fi
 
       - name: Commit updated state files
         run: |

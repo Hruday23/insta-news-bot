@@ -11,7 +11,15 @@ import { v2 as cloudinary } from 'cloudinary';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const parser = new Parser();
+const parser = new Parser({
+  headers: {
+    'User-Agent':
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+    Accept: 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8',
+  },
+  timeout: 15000,
+});
+
 const ai = new GoogleGenAI({ apiKey: (process.env.GEMINI_API_KEY || '').trim() });
 
 cloudinary.config({
@@ -74,6 +82,27 @@ const FEEDS_BY_NICHE = {
   cricket: NICHE_FEEDS.filter((f) => f.key === 'cricket'),
   viral: NICHE_FEEDS.filter((f) => f.key === 'viral'),
 };
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Fetches an RSS feed with jittered backoff so transient 429 rate limits don't crash the pipeline
+async function fetchFeedWithRetry(url, maxRetries = 3) {
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      return await parser.parseURL(url);
+    } catch (err) {
+      const isRateLimit = String(err.message || '').includes('429');
+      if (attempt < maxRetries && isRateLimit) {
+        const waitMs = attempt * 6000 + Math.floor(Math.random() * 2500);
+        console.warn(`RSS 429 rate-limited (attempt ${attempt}/${maxRetries}); waiting ${Math.round(waitMs / 1000)}s...`);
+        await sleep(waitMs);
+        continue;
+      }
+      throw err;
+    }
+  }
+  return null;
+}
 
 function getPythonCommand() {
   for (const cmd of ['python3', 'python']) {
@@ -406,8 +435,10 @@ Details: ${snippet}`,
         '3) imageKeyword: exact primary person/product/event name + 1 context word (never vague team-only queries), ' +
         '4) caption: engaging 2-sentence Instagram caption ending with a respectful, appropriate comment prompt, followed by 4 niche hashtags plus #eviwibe, ' +
         '5) storyMood: one of ["tragic_somber", "serious_investigative", "dramatic_tense", "tech_futuristic", "hype_celebratory"], ' +
-        '6) isSensitiveOrTragic: true if the news involves death, mourning, injury, tragedy, war, or disaster; otherwise false, and ' +
-        '7) audioSearchQueries: 2 short Instagram audio search phrases matching storyMood (e.g. for tragic_somber: ["sad emotional piano", "ambient somber instrumental"]; for hype_celebratory: ["epic sports stadium", "trending upbeat beat"]).',
+        '6) isSensitiveOrTragic: true if the news involves death, mourning, injury, tragedy, war, or disaster; otherwise false, ' +
+        '7) audioSearchQueries: 2 short Instagram audio search phrases matching storyMood, ' +
+        '8) relatedHandles: up to 5 candidate official Instagram usernames (without "@", lowercase) of the exact people (players, leaders, CEOs), cricket boards (e.g. "indiancricketteam", "icc", "englandcricket", "cricketcomau", "blackcapsnz", "proteasmen"), IPL franchises (e.g. "mumbaiindians", "chennaiipl", "royalchallengers.bengaluru", "kkriders"), or tech companies (e.g. "apple", "samsungindia", "googleindia", "openai") directly involved in the story. Only include real official accounts; never guess private personal handles, and ' +
+        '9) locationQuery: primary country, city, or stadium name related to the story for Instagram location tagging (e.g. "India", "Cape Town", "Mumbai", "Bengaluru"), or "" if none applies.',
       responseMimeType: 'application/json',
       responseSchema: {
         type: Type.OBJECT,
@@ -425,6 +456,11 @@ Details: ${snippet}`,
             type: Type.ARRAY,
             items: { type: Type.STRING },
           },
+          relatedHandles: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+          },
+          locationQuery: { type: Type.STRING },
         },
         required: [
           'cardHeadline',
@@ -434,6 +470,8 @@ Details: ${snippet}`,
           'storyMood',
           'isSensitiveOrTragic',
           'audioSearchQueries',
+          'relatedHandles',
+          'locationQuery',
         ],
       },
     },
@@ -446,6 +484,129 @@ Details: ${snippet}`,
     data.storyMood = data.isSensitiveOrTragic ? 'tragic_somber' : 'serious_investigative';
   }
   return data;
+}
+
+// 2-Step Verification: Fetches real IG profile metadata (name, bio, verified badge) and uses Gemini to confirm it matches the story entity
+async function resolveVerifiedInstagramHandles(rawHandles = [], { headline = '', summary = '' } = {}) {
+  const igUserId = (process.env.IG_USER_ID || '').trim();
+  const token = (process.env.IG_ACCESS_TOKEN || '').trim();
+  const discoveredProfiles = [];
+
+  for (const raw of rawHandles.slice(0, 5)) {
+    const clean = String(raw || '')
+      .replace(/^@+/, '')
+      .trim()
+      .toLowerCase();
+    if (!clean || !/^[a-z0-9._]{1,30}$/.test(clean) || discoveredProfiles.some((p) => p.username === clean)) {
+      continue;
+    }
+
+    try {
+      const url = new URL(`https://graph.facebook.com/${GRAPH_VERSION}/${igUserId}`);
+      url.searchParams.set(
+        'fields',
+        `business_discovery.username(${clean}){username,name,biography,is_verified}`
+      );
+      url.searchParams.set('access_token', token);
+
+      const res = await fetch(url.toString());
+      const json = await res.json();
+      const bd = json.business_discovery;
+      if (bd?.username) {
+        discoveredProfiles.push({
+          username: bd.username,
+          name: bd.name || '',
+          biography: (bd.biography || '').slice(0, 180),
+          is_verified: Boolean(bd.is_verified),
+        });
+      }
+    } catch {}
+  }
+
+  if (discoveredProfiles.length === 0) return [];
+
+  try {
+    const auditRes = await ai.models.generateContent({
+      model: 'gemini-3.5-flash-lite',
+      contents: `News Headline: "${headline}"
+News Summary: "${summary}"
+
+Discovered Instagram Profiles:
+${JSON.stringify(discoveredProfiles, null, 2)}
+
+Verify which of these Instagram profiles genuinely belong to the exact person, cricket board/team, or company mentioned in the news story.`,
+      config: {
+        systemInstruction:
+          'You are a strict fact-checker verifying Instagram tags for a news publication. Approve a username ONLY if its display name, biography, or verified status clearly confirms it is the official account of the exact person, cricket board, sports team, or company in the story. Reject fan pages, parody accounts, or unrelated individuals who merely share a similar name.',
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            approvedUsernames: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+            },
+            rejectedReasons: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+            },
+          },
+          required: ['approvedUsernames', 'rejectedReasons'],
+        },
+      },
+    });
+
+    const verdict = JSON.parse(auditRes.text);
+    for (const note of verdict.rejectedReasons || []) {
+      console.log(`Tag verification rejected handle: ${note}`);
+    }
+
+    const allowedSet = new Set(discoveredProfiles.map((p) => p.username.toLowerCase()));
+    return (verdict.approvedUsernames || [])
+      .map((u) => String(u).replace(/^@+/, '').trim().toLowerCase())
+      .filter((u) => allowedSet.has(u))
+      .slice(0, 4);
+  } catch (err) {
+    console.error('Handle identity verification error:', err.message);
+    return [];
+  }
+}
+
+// Resolves a country, city, or stadium name into a Meta Place location_id for Instagram tagging
+async function resolveInstagramLocationId(locationQuery) {
+  const query = (locationQuery || '').trim();
+  if (!query) return null;
+
+  const token = (process.env.IG_ACCESS_TOKEN || '').trim();
+  try {
+    const url = new URL(`https://graph.facebook.com/${GRAPH_VERSION}/pages/search`);
+    url.searchParams.set('type', 'place');
+    url.searchParams.set('q', query);
+    url.searchParams.set('fields', 'id,name');
+    url.searchParams.set('limit', '3');
+    url.searchParams.set('access_token', token);
+
+    const res = await fetch(url.toString());
+    const json = await res.json();
+    if (Array.isArray(json.data) && json.data.length > 0 && json.data[0].id) {
+      console.log(`Resolved IG location tag: "${json.data[0].name}" (${json.data[0].id})`);
+      return String(json.data[0].id);
+    }
+  } catch (err) {
+    console.warn(`Location lookup skipped for "${query}":`, err.message);
+  }
+  return null;
+}
+
+function appendMentionsToCaption(caption, handles = []) {
+  if (!handles.length) return caption;
+  const missingMentions = handles
+    .filter((h) => !new RegExp(`@${h}\\b`, 'i').test(caption))
+    .map((h) => `@${h}`);
+  if (!missingMentions.length) return caption;
+
+  const withoutEviwibe = caption.replace(/#eviwibe\s*$/i, '').trim();
+  return `${withoutEviwibe}\n${missingMentions.join(' ')} #eviwibe`;
 }
 
 async function fetchMoodMatchedInstagramAudio({
@@ -901,7 +1062,7 @@ async function uploadVideoToPublicUrl(filePath) {
 
 async function waitForMediaContainerReady(creationId, token, maxAttempts = 20) {
   for (let i = 0; i < maxAttempts; i++) {
-    await new Promise((r) => setTimeout(r, 5000));
+    await sleep(5000);
     const res = await fetch(
       `https://graph.facebook.com/${GRAPH_VERSION}/${creationId}?fields=status_code,status&access_token=${encodeURIComponent(token)}`
     );
@@ -914,28 +1075,59 @@ async function waitForMediaContainerReady(creationId, token, maxAttempts = 20) {
   throw new Error('Timed out waiting for Instagram Reel container to finish processing');
 }
 
-async function publishToInstagram(imageUrl, caption) {
+async function publishToInstagram(imageUrl, caption, { verifiedHandles = [], locationId = null } = {}) {
   const igUserId = (process.env.IG_USER_ID || '').trim();
   const token = (process.env.IG_ACCESS_TOKEN || '').trim();
 
-  const createRes = await fetch(
+  const tagCoordinates = [
+    { x: 0.35, y: 0.36 },
+    { x: 0.65, y: 0.36 },
+    { x: 0.35, y: 0.48 },
+    { x: 0.65, y: 0.48 },
+  ];
+  const userTags = verifiedHandles.slice(0, 4).map((username, idx) => ({
+    username,
+    x: tagCoordinates[idx].x,
+    y: tagCoordinates[idx].y,
+  }));
+
+  const createPayload = {
+    image_url: imageUrl,
+    caption,
+    access_token: token,
+  };
+  if (userTags.length > 0) createPayload.user_tags = userTags;
+  if (locationId) createPayload.location_id = locationId;
+
+  let createRes = await fetch(
     `https://graph.facebook.com/${GRAPH_VERSION}/${igUserId}/media`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        image_url: imageUrl,
-        caption,
-        access_token: token,
-      }),
+      body: JSON.stringify(createPayload),
     }
   );
-  const createData = await createRes.json();
+  let createData = await createRes.json();
+
+  if (!createData.id && createPayload.user_tags) {
+    console.warn('Retrying post container without photo user_tags:', JSON.stringify(createData));
+    delete createPayload.user_tags;
+    createRes = await fetch(
+      `https://graph.facebook.com/${GRAPH_VERSION}/${igUserId}/media`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(createPayload),
+      }
+    );
+    createData = await createRes.json();
+  }
+
   if (!createData.id) {
     throw new Error(`Container creation failed: ${JSON.stringify(createData)}`);
   }
 
-  await new Promise((r) => setTimeout(r, 4000));
+  await sleep(4000);
 
   const publishRes = await fetch(
     `https://graph.facebook.com/${GRAPH_VERSION}/${igUserId}/media_publish`,
@@ -956,7 +1148,7 @@ async function publishToInstagram(imageUrl, caption) {
   return publishData.id;
 }
 
-async function publishReelToInstagram(videoUrl, caption, selectedAudio = null) {
+async function publishReelToInstagram(videoUrl, caption, selectedAudio = null, locationId = null) {
   const igUserId = (process.env.IG_USER_ID || '').trim();
   const token = (process.env.IG_ACCESS_TOKEN || '').trim();
 
@@ -972,6 +1164,9 @@ async function publishReelToInstagram(videoUrl, caption, selectedAudio = null) {
     createPayload.audio_configuration = {
       audio_id: selectedAudio.audio_id,
     };
+  }
+  if (locationId) {
+    createPayload.location_id = locationId;
   }
 
   const createRes = await fetch(
@@ -1024,9 +1219,21 @@ async function checkAndPostNews() {
   let postedThisRun = false;
 
   try {
-    for (const feedSource of orderedFeeds) {
+    for (let fIdx = 0; fIdx < orderedFeeds.length; fIdx++) {
+      const feedSource = orderedFeeds[fIdx];
+      if (fIdx > 0) await sleep(3000);
+
       console.log(`[${new Date().toLocaleTimeString()}] Checking ${feedSource.niche} feed (${postMode})...`);
-      const feed = await parser.parseURL(feedSource.url);
+
+      let feed;
+      try {
+        feed = await fetchFeedWithRetry(feedSource.url);
+      } catch (feedErr) {
+        console.warn(`Skipping ${feedSource.niche} feed due to fetch error: ${feedErr.message}`);
+        continue;
+      }
+      if (!feed || !Array.isArray(feed.items)) continue;
+
       const latestItems = feed.items.slice(0, 20);
 
       for (const item of latestItems) {
@@ -1047,6 +1254,17 @@ async function checkAndPostNews() {
         try {
           console.log(`New [${feedSource.niche}] story (${postMode}): ${item.title}`);
           const copy = await generateNewsCopy(item.title, item.contentSnippet || '', feedSource.niche);
+
+          // 2-step verified handles (people/teams/cricket boards/companies) + country/venue location tag
+          const verifiedHandles = await resolveVerifiedInstagramHandles(copy.relatedHandles, {
+            headline: item.title || copy.cardHeadline,
+            summary: item.contentSnippet || copy.cardSummary,
+          });
+          const locationId = await resolveInstagramLocationId(copy.locationQuery);
+          const finalCaption = appendMentionsToCaption(copy.caption, verifiedHandles);
+          if (verifiedHandles.length > 0) {
+            console.log(`Verified IG tags/mentions: ${verifiedHandles.map((h) => '@' + h).join(', ')}`);
+          }
 
           let mediaId = '';
           if (postMode === 'reel') {
@@ -1095,7 +1313,7 @@ async function checkAndPostNews() {
             );
 
             let { url, publicId } = await uploadVideoToPublicUrl(LOCAL_MP4);
-            let publishResult = await publishReelToInstagram(url, copy.caption, selectedAudio);
+            let publishResult = await publishReelToInstagram(url, finalCaption, selectedAudio, locationId);
 
             if (publishResult.audioRejected) {
               console.warn('IG rejected external audio_id; re-rendering Reel with mood-matched audio track:', publishResult.error);
@@ -1116,7 +1334,7 @@ async function checkAndPostNews() {
               );
 
               ({ url, publicId } = await uploadVideoToPublicUrl(LOCAL_MP4));
-              publishResult = await publishReelToInstagram(url, copy.caption, null);
+              publishResult = await publishReelToInstagram(url, finalCaption, null, locationId);
             }
 
             mediaId = publishResult.id;
@@ -1140,7 +1358,7 @@ async function checkAndPostNews() {
             await renderNewsCard(browser, { ...copy, articleImageBase64 }, LOCAL_JPG);
 
             const { url, publicId } = await uploadToPublicUrl(LOCAL_JPG);
-            mediaId = await publishToInstagram(url, copy.caption);
+            mediaId = await publishToInstagram(url, finalCaption, { verifiedHandles, locationId });
 
             if (fs.existsSync(LOCAL_JPG)) fs.unlinkSync(LOCAL_JPG);
             await cloudinary.uploader.destroy(publicId);
