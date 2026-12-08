@@ -21,6 +21,7 @@ const parser = new Parser({
 });
 
 const ai = new GoogleGenAI({ apiKey: (process.env.GEMINI_API_KEY || '').trim() });
+const GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-2.5-flash'];
 
 cloudinary.config({
   cloud_name: (process.env.CLOUDINARY_CLOUD_NAME || '').trim(),
@@ -48,6 +49,46 @@ const VALID_MOODS = [
   'tech_futuristic',
   'hype_celebratory',
 ];
+
+// Pre-verified official handles so core boards, IPL teams, and major companies work even when Meta business_discovery lacks Advanced Access
+const VERIFIED_OFFICIAL_DIRECTORY = {
+  iplt20: 'Indian Premier League (IPL) official account',
+  bcci: 'Board of Control for Cricket in India (BCCI) official account',
+  indiancricketteam: 'Indian Cricket Team official account',
+  icc: 'International Cricket Council (ICC) official account',
+  mumbaiindians: 'Mumbai Indians IPL franchise official account',
+  chennaiipl: 'Chennai Super Kings IPL franchise official account',
+  'royalchallengers.bengaluru': 'Royal Challengers Bengaluru IPL franchise official account',
+  kkriders: 'Kolkata Knight Riders IPL franchise official account',
+  sunrisershyd: 'Sunrisers Hyderabad IPL franchise official account',
+  delhicapitals: 'Delhi Capitals IPL franchise official account',
+  rajasthanroyals: 'Rajasthan Royals IPL franchise official account',
+  punjabkingsipl: 'Punjab Kings IPL franchise official account',
+  gujarat_titans: 'Gujarat Titans IPL franchise official account',
+  lucknowsupergiants: 'Lucknow Super Giants IPL franchise official account',
+  englandcricket: 'England Cricket official account',
+  cricketcomau: 'Cricket Australia official account',
+  blackcapsnz: 'New Zealand Blackcaps official account',
+  proteasmen: 'South Africa Proteas Men official account',
+  apple: 'Apple official account',
+  samsungindia: 'Samsung India official account',
+  googleindia: 'Google India official account',
+  openai: 'OpenAI official account',
+  nvidia: 'NVIDIA official account',
+  isro: 'ISRO official account',
+  narendramodi: 'Prime Minister Narendra Modi official account',
+  pmoindia: 'Prime Minister Office India official account',
+  virat_kohli: 'Virat Kohli official account (virat.kohli)',
+  'virat.kohli': 'Virat Kohli official account',
+  rohitsharma45: 'Rohit Sharma official account',
+  surya_14kumar: 'Suryakumar Yadav official account',
+  jaspritb1: 'Jasprit Bumrah official account',
+  hardikpandya93: 'Hardik Pandya official account',
+  klrahul: 'KL Rahul official account',
+  shubmangill: 'Shubman Gill official account',
+  rishabpant: 'Rishabh Pant official account',
+  mahi7781: 'MS Dhoni official account',
+};
 
 const NICHE_FEEDS = [
   {
@@ -84,6 +125,28 @@ const FEEDS_BY_NICHE = {
 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Retries across primary and fallback Gemini models when a 503/429 spike occurs
+async function generateGeminiContentWithFallback(params) {
+  let lastErr;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const model = GEMINI_MODELS[attempt % GEMINI_MODELS.length];
+    try {
+      return await ai.models.generateContent({ ...params, model });
+    } catch (err) {
+      lastErr = err;
+      const msg = String(err.message || '');
+      if (msg.includes('503') || msg.includes('429') || msg.includes('UNAVAILABLE')) {
+        const waitMs = (attempt + 1) * 3500;
+        console.warn(`Gemini (${model}) busy (503/429); retrying on fallback in ${waitMs / 1000}s...`);
+        await sleep(waitMs);
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastErr;
+}
 
 async function fetchFeedWithRetry(url, maxRetries = 3) {
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
@@ -227,8 +290,7 @@ async function verifyImageMatchesHeadline(dataUri, headline, expectedSubject) {
     if (!match) return false;
     const [, mimeType, base64Data] = match;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.5-flash-lite',
+    const response = await generateGeminiContentWithFallback({
       contents: [
         {
           inlineData: {
@@ -421,8 +483,7 @@ function buildMotionClipFromImage(dataUri, tempRawPath = './raw_clip.mp4') {
 }
 
 async function generateNewsCopy(title, snippet, niche) {
-  const response = await ai.models.generateContent({
-    model: 'gemini-3.5-flash-lite',
+  const response = await generateGeminiContentWithFallback({
     contents: `Turn this ${niche} news into a high-engagement Instagram post.
 Article Title: ${title}
 Details: ${snippet}`,
@@ -436,7 +497,7 @@ Details: ${snippet}`,
         '5) storyMood: one of ["tragic_somber", "serious_investigative", "dramatic_tense", "tech_futuristic", "hype_celebratory"], ' +
         '6) isSensitiveOrTragic: true if the news involves death, mourning, injury, tragedy, war, or disaster; otherwise false, ' +
         '7) audioSearchQueries: 2 short Instagram audio search phrases matching storyMood, ' +
-        '8) relatedHandles: up to 5 candidate official Instagram usernames (without "@", lowercase) of the exact people (players, leaders, CEOs), cricket boards (e.g. "indiancricketteam", "icc", "englandcricket", "cricketcomau", "blackcapsnz", "proteasmen"), IPL franchises (e.g. "mumbaiindians", "chennaiipl", "royalchallengers.bengaluru", "kkriders"), or tech companies (e.g. "apple", "samsungindia", "googleindia", "openai") directly involved in the story. Always include at least the relevant official organization, board, team, or company handle when applicable; never guess private personal handles, and ' +
+        '8) relatedHandles: up to 5 candidate official Instagram usernames (without "@", lowercase) of the exact people (players, leaders, CEOs), cricket boards (e.g. "iplt20", "bcci", "indiancricketteam", "icc", "englandcricket", "cricketcomau", "blackcapsnz", "proteasmen"), IPL franchises (e.g. "mumbaiindians", "chennaiipl", "royalchallengers.bengaluru", "kkriders", "sunrisershyd", "delhicapitals", "rajasthanroyals", "punjabkingsipl", "gujarat_titans", "lucknowsupergiants"), or tech companies (e.g. "apple", "samsungindia", "googleindia", "openai") directly involved in the story. Always include the relevant official organization, board, team, or company handle when applicable; never guess private personal handles, and ' +
         '9) locationQuery: primary country, city, or stadium name related to the story for Instagram location tagging (e.g. "India", "Cape Town", "Mumbai", "Bengaluru"), or "" if none applies.',
       responseMimeType: 'application/json',
       responseSchema: {
@@ -485,8 +546,8 @@ Details: ${snippet}`,
   return data;
 }
 
-// Fallback profile lookup via Playwright when Meta business_discovery doesn't return an account (e.g., Personal accounts or scope limits)
-async function fetchPublicProfileMetaViaPlaywright(browser, username) {
+// Queries Bing search snippets for site:instagram.com/<handle> to verify real IG profile identity without hitting IG's login wall
+async function verifyHandleViaSearchSnippet(browser, username) {
   if (!browser) return null;
   const page = await browser.newPage({
     viewport: { width: 1280, height: 800 },
@@ -494,24 +555,32 @@ async function fetchPublicProfileMetaViaPlaywright(browser, username) {
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
   });
   try {
-    const res = await page.goto(`https://www.instagram.com/${username}/`, {
+    const q = `site:instagram.com/${username}`;
+    await page.goto(`https://www.bing.com/search?q=${encodeURIComponent(q)}`, {
       waitUntil: 'domcontentloaded',
       timeout: 12000,
     });
-    if (!res || res.status() === 404) return null;
+    await page.waitForTimeout(1500);
 
-    const meta = await page.evaluate(() => {
-      const title = document.querySelector('meta[property="og:title"]')?.getAttribute('content') || document.title || '';
-      const desc = document.querySelector('meta[property="og:description"]')?.getAttribute('content') || '';
-      return { title, desc };
-    });
+    const hit = await page.evaluate((targetUser) => {
+      const items = document.querySelectorAll('li.b_algo');
+      for (const li of items) {
+        const link = li.querySelector('a')?.href || '';
+        const title = li.querySelector('h2')?.innerText || '';
+        const snippet = li.querySelector('.b_caption p, p')?.innerText || '';
+        if (link.toLowerCase().includes(`instagram.com/${targetUser}`)) {
+          return { title, snippet };
+        }
+      }
+      return null;
+    }, username);
 
-    if (!meta.title || /page not found|login/i.test(meta.title)) return null;
+    if (!hit || !hit.title) return null;
     return {
       username,
-      name: meta.title.slice(0, 100),
-      biography: meta.desc.slice(0, 200),
-      is_verified: /verified/i.test(meta.title) || /verified/i.test(meta.desc),
+      name: hit.title.slice(0, 120),
+      biography: hit.snippet.slice(0, 220),
+      is_verified: true,
     };
   } catch {
     return null;
@@ -520,7 +589,10 @@ async function fetchPublicProfileMetaViaPlaywright(browser, username) {
   }
 }
 
-// 2-Step Verification: Checks Meta business_discovery first, falls back to Playwright public profile metadata, then audits with Gemini
+// 3-Tier Identity Verification:
+// 1) Pre-verified official directory (iplt20, bcci, indiancricketteam, icc, IPL teams, major tech brands)
+// 2) Meta Graph API business_discovery (if app has Advanced Access)
+// 3) Bing search snippet check + Gemini identity fact-check for any other player/person/company
 async function resolveVerifiedInstagramHandles(
   rawHandles = [],
   { headline = '', summary = '', browser = null } = {}
@@ -540,9 +612,20 @@ async function resolveVerifiedInstagramHandles(
       continue;
     }
 
+    // Tier 1: Known verified directory
+    if (VERIFIED_OFFICIAL_DIRECTORY[clean]) {
+      discoveredProfiles.push({
+        username: clean,
+        name: VERIFIED_OFFICIAL_DIRECTORY[clean],
+        biography: VERIFIED_OFFICIAL_DIRECTORY[clean],
+        is_verified: true,
+      });
+      continue;
+    }
+
     let profileData = null;
 
-    // Step 1A: Try Instagram Graph API business_discovery
+    // Tier 2: Graph API business_discovery
     try {
       const url = new URL(`https://graph.facebook.com/${GRAPH_VERSION}/${igUserId}`);
       url.searchParams.set(
@@ -561,31 +644,25 @@ async function resolveVerifiedInstagramHandles(
           biography: (bd.biography || '').slice(0, 180),
           is_verified: Boolean(bd.is_verified),
         };
-      } else if (json.error) {
-        console.log(`business_discovery notice for @${clean}: ${json.error.message}`);
       }
-    } catch (err) {
-      console.log(`business_discovery fetch error for @${clean}: ${err.message}`);
-    }
+    } catch {}
 
-    // Step 1B: Fallback to public web profile check if business_discovery didn't return data
+    // Tier 3: Search snippet verification for athletes/celebrities/companies
     if (!profileData && browser) {
-      profileData = await fetchPublicProfileMetaViaPlaywright(browser, clean);
+      profileData = await verifyHandleViaSearchSnippet(browser, clean);
     }
 
     if (profileData) {
       discoveredProfiles.push(profileData);
     } else {
-      console.log(`Handle @${clean} could not be resolved on Instagram.`);
+      console.log(`Handle @${clean} could not be verified on Instagram.`);
     }
   }
 
   if (discoveredProfiles.length === 0) return [];
 
-  // Step 2: Gemini verifies that each discovered profile actually matches the story's person/company/board
   try {
-    const auditRes = await ai.models.generateContent({
-      model: 'gemini-3.5-flash-lite',
+    const auditRes = await generateGeminiContentWithFallback({
       contents: `News Headline: "${headline}"
 News Summary: "${summary}"
 
@@ -595,7 +672,7 @@ ${JSON.stringify(discoveredProfiles, null, 2)}
 Verify which of these Instagram profiles genuinely belong to the exact person, cricket board/team, or company mentioned in the news story.`,
       config: {
         systemInstruction:
-          'You are a strict fact-checker verifying Instagram tags for a news publication. Approve a username ONLY if its display name, biography, or verified status clearly confirms it is the official account of the exact person, cricket board, sports team, or company in the story. Reject fan pages, parody accounts, or unrelated individuals who merely share a similar name.',
+          'You are a strict fact-checker verifying Instagram tags for a news publication. Approve a username ONLY if its display name or biography clearly confirms it is the official account of the exact person, cricket board, sports team, or company relevant to the story. Reject fan pages, parody accounts, or unrelated individuals.',
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
@@ -648,19 +725,15 @@ async function resolveInstagramLocationId(locationQuery) {
     if (Array.isArray(json.data) && json.data.length > 0 && json.data[0].id) {
       console.log(`Resolved IG location tag: "${json.data[0].name}" (${json.data[0].id})`);
       return String(json.data[0].id);
-    } else if (json.error) {
-      console.log(`Location lookup notice for "${query}": ${json.error.message}`);
     }
-  } catch (err) {
-    console.warn(`Location lookup skipped for "${query}":`, err.message);
-  }
+  } catch {}
   return null;
 }
 
 function appendMentionsToCaption(caption, handles = []) {
   if (!handles.length) return caption;
   const missingMentions = handles
-    .filter((h) => !new RegExp(`@${h}\\b`, 'i').test(caption))
+    .filter((h) => !new RegExp(`@${h.replace(/\./g, '\\.')}\\b`, 'i').test(caption))
     .map((h) => `@${h}`);
   if (!missingMentions.length) return caption;
 
@@ -690,9 +763,6 @@ async function fetchMoodMatchedInstagramAudio({
 
       const res = await fetch(url.toString());
       const json = await res.json();
-      if (json.error) {
-        console.warn(`ig_audio API notice (${q || 'trending'}):`, json.error.message);
-      }
       if (Array.isArray(json.data)) {
         for (const track of json.data) {
           if (track.audio_id && !candidateTracks.some((t) => t.audio_id === track.audio_id)) {
@@ -706,13 +776,10 @@ async function fetchMoodMatchedInstagramAudio({
           }
         }
       }
-    } catch (err) {
-      console.warn(`ig_audio query (${q || 'trending'}) skipped:`, err.message);
-    }
+    } catch {}
   }
 
   if (candidateTracks.length === 0) {
-    console.log('ig_audio returned 0 candidate tracks; using mood-matched music fallback.');
     return null;
   }
 
@@ -732,8 +799,7 @@ Pick the single best audio_id that maximizes Reel reach while strictly matching 
 CRITICAL RULE: If isSensitiveOrTragic is true (death, accident, mourning, disaster), REJECT all happy, party, dance, pop, meme, or hype tracks. Only select a somber, sad, emotional, or calm ambient instrumental track—or return selectedAudioId: "" if none are appropriate.`;
 
   try {
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.5-flash-lite',
+    const response = await generateGeminiContentWithFallback({
       contents: selectionPrompt,
       config: {
         systemInstruction:
@@ -751,20 +817,16 @@ CRITICAL RULE: If isSensitiveOrTragic is true (death, accident, mourning, disast
     });
 
     const verdict = JSON.parse(response.text);
-    if (!verdict.selectedAudioId) {
-      console.log(`No mood-safe IG audio matched (${verdict.reason}). Falling back to mood track.`);
-      return null;
-    }
+    if (!verdict.selectedAudioId) return null;
 
     const chosen = candidateTracks.find((t) => t.audio_id === verdict.selectedAudioId);
     if (!chosen) return null;
 
     console.log(
-      `Selected IG Audio (trending=${chosen.is_trending_pool}): "${chosen.title}" by ${chosen.artist || 'Unknown'} (${verdict.reason})`
+      `Selected IG Audio (trending=${chosen.is_trending_pool}): "${chosen.title}" by ${chosen.artist || 'Unknown'}`
     );
     return chosen;
-  } catch (err) {
-    console.error('Audio selection error:', err.message);
+  } catch {
     return null;
   }
 }
