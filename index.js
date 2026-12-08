@@ -85,7 +85,6 @@ const FEEDS_BY_NICHE = {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Fetches an RSS feed with jittered backoff so transient 429 rate limits don't crash the pipeline
 async function fetchFeedWithRetry(url, maxRetries = 3) {
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     try {
@@ -486,7 +485,6 @@ Details: ${snippet}`,
   return data;
 }
 
-// 2-Step Verification: Fetches real IG profile metadata (name, bio, verified badge) and uses Gemini to confirm it matches the story entity
 async function resolveVerifiedInstagramHandles(rawHandles = [], { headline = '', summary = '' } = {}) {
   const igUserId = (process.env.IG_USER_ID || '').trim();
   const token = (process.env.IG_ACCESS_TOKEN || '').trim();
@@ -572,7 +570,6 @@ Verify which of these Instagram profiles genuinely belong to the exact person, c
   }
 }
 
-// Resolves a country, city, or stadium name into a Meta Place location_id for Instagram tagging
 async function resolveInstagramLocationId(locationQuery) {
   const query = (locationQuery || '').trim();
   if (!query) return null;
@@ -653,7 +650,7 @@ async function fetchMoodMatchedInstagramAudio({
   }
 
   if (candidateTracks.length === 0) {
-    console.log('ig_audio returned 0 candidate tracks; will use fallback audio.');
+    console.log('ig_audio returned 0 candidate tracks; using mood-matched music fallback.');
     return null;
   }
 
@@ -693,7 +690,7 @@ CRITICAL RULE: If isSensitiveOrTragic is true (death, accident, mourning, disast
 
     const verdict = JSON.parse(response.text);
     if (!verdict.selectedAudioId) {
-      console.log(`No mood-safe IG audio matched (${verdict.reason}). Falling back to local mood track.`);
+      console.log(`No mood-safe IG audio matched (${verdict.reason}). Falling back to mood track.`);
       return null;
     }
 
@@ -719,20 +716,43 @@ function pickLocalMoodTrack(storyMood) {
   return path.join(dir, chosen);
 }
 
-function generateFallbackMoodAudio(storyMood, outWavPath = './tmp_mood_bed.wav') {
-  const moodConfigs = {
-    tragic_somber: "aevalsrc='0.06*sin(2*PI*220*t)+0.04*sin(2*PI*261.63*t)+0.03*sin(2*PI*329.63*t)':s=44100:d=14,lowpass=f=520,afade=t=in:st=0:d=1.5,afade=t=out:st=12:d=2",
-    serious_investigative: "aevalsrc='0.06*sin(2*PI*110*t)+0.04*sin(2*PI*164.81*t)*(0.6+0.4*sin(2*PI*2*t))':s=44100:d=14,lowpass=f=680,afade=t=in:st=0:d=1,afade=t=out:st=12.5:d=1.5",
-    dramatic_tense: "aevalsrc='0.07*sin(2*PI*98*t)+0.05*sin(2*PI*146.83*t)*(0.5+0.5*sin(2*PI*3*t))':s=44100:d=14,lowpass=f=750,afade=t=in:st=0:d=0.8,afade=t=out:st=12.5:d=1.5",
-    tech_futuristic: "aevalsrc='0.05*sin(2*PI*293.66*t)+0.04*sin(2*PI*440*t)+0.03*sin(2*PI*587.33*t)*(0.6+0.4*sin(2*PI*4*t))':s=44100:d=14,lowpass=f=1100,afade=t=in:st=0:d=1,afade=t=out:st=12.5:d=1.5",
-    hype_celebratory: "aevalsrc='0.06*sin(2*PI*261.63*t)+0.05*sin(2*PI*329.63*t)+0.05*sin(2*PI*392.00*t)*(0.5+0.5*sin(2*PI*4*t))':s=44100:d=14,lowpass=f=1200,afade=t=in:st=0:d=0.8,afade=t=out:st=12.5:d=1.5",
+// Downloads a real mood-matched royalty-free instrumental track via yt-dlp when IG native audio is unavailable
+function downloadMoodMatchedMusicTrack(storyMood, audioSearchQueries = [], outAudioPath = './tmp_mood_music.m4a') {
+  const moodDefaultQueries = {
+    tragic_somber: 'sad emotional piano instrumental background music no copyright',
+    serious_investigative: 'breaking news dark ambient background music no copyright',
+    dramatic_tense: 'cinematic suspense tension instrumental background music no copyright',
+    tech_futuristic: 'futuristic technology ambient electronic beat no copyright',
+    hype_celebratory: 'trending viral epic sports hype beat instrumental no copyright',
   };
-  const filter = moodConfigs[storyMood] || moodConfigs.serious_investigative;
-  execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', filter, outWavPath], {
-    stdio: 'ignore',
-    timeout: 15000,
-  });
-  return outWavPath;
+
+  const baseQuery =
+    (Array.isArray(audioSearchQueries) && audioSearchQueries[0])
+      ? `${audioSearchQueries[0]} instrumental no copyright`
+      : (moodDefaultQueries[storyMood] || moodDefaultQueries.serious_investigative);
+
+  try {
+    if (fs.existsSync(outAudioPath)) fs.unlinkSync(outAudioPath);
+    execFileSync(
+      'yt-dlp',
+      [
+        '--no-playlist',
+        '--max-filesize', '12M',
+        '-f', 'bestaudio[ext=m4a]/bestaudio',
+        '--download-sections', '*00:00:05-00:00:22',
+        '-o', outAudioPath,
+        `ytsearch1:${baseQuery}`,
+      ],
+      { stdio: 'ignore', timeout: 35000 }
+    );
+    if (fs.existsSync(outAudioPath) && fs.statSync(outAudioPath).size > 20_000) {
+      console.log(`Downloaded real mood-matched music track (${storyMood}): "${baseQuery}"`);
+      return outAudioPath;
+    }
+  } catch (err) {
+    console.warn('Fallback music download skipped:', err.message);
+  }
+  return '';
 }
 
 async function extractTransparentReelOverlay(browser, outPngPath = './tmp_reel_overlay.png') {
@@ -963,6 +983,7 @@ async function renderNewsReel(
     cardHeadline,
     cardSummary,
     storyMood = 'serious_investigative',
+    audioSearchQueries = [],
     useNativeIgAudio = false,
     localMusicPath = '',
     forceBackgroundAudio = false,
@@ -970,7 +991,7 @@ async function renderNewsReel(
   outputPath
 ) {
   const cleanOverlayPng = await extractTransparentReelOverlay(browser);
-  let generatedAudioPath = '';
+  let downloadedAudioPath = '';
 
   try {
     const headlineLines = wrapTextLines(cardHeadline.toUpperCase(), 21).slice(0, 3);
@@ -1005,16 +1026,15 @@ async function renderNewsReel(
 
     let effectiveMusicPath = localMusicPath && fs.existsSync(localMusicPath) ? localMusicPath : '';
     if (!useNativeIgAudio && !effectiveMusicPath && forceBackgroundAudio) {
-      generatedAudioPath = generateFallbackMoodAudio(storyMood);
-      effectiveMusicPath = generatedAudioPath;
+      downloadedAudioPath = downloadMoodMatchedMusicTrack(storyMood, audioSearchQueries);
+      effectiveMusicPath = downloadedAudioPath;
     }
 
     const ffmpegArgs = ['-y', '-i', rawVideoPath, '-i', cleanOverlayPng];
 
     if (!useNativeIgAudio && effectiveMusicPath) {
       ffmpegArgs.push('-stream_loop', '-1', '-i', effectiveMusicPath);
-      const volumeLevel = generatedAudioPath ? '1.0' : '0.24';
-      const fullFilter = `${videoFilter};[2:a]volume=${volumeLevel},afade=t=out:st=12.5:d=1.5[outa]`;
+      const fullFilter = `${videoFilter};[2:a]volume=0.35,afade=t=in:st=0:d=0.6,afade=t=out:st=12.5:d=1.5[outa]`;
       ffmpegArgs.push('-filter_complex', fullFilter, '-map', '[outv]', '-map', '[outa]');
     } else {
       ffmpegArgs.push('-filter_complex', videoFilter, '-map', '[outv]');
@@ -1039,7 +1059,7 @@ async function renderNewsReel(
     execFileSync('ffmpeg', ffmpegArgs, { stdio: 'inherit', timeout: 60000 });
   } finally {
     if (fs.existsSync(cleanOverlayPng)) fs.unlinkSync(cleanOverlayPng);
-    if (generatedAudioPath && fs.existsSync(generatedAudioPath)) fs.unlinkSync(generatedAudioPath);
+    if (downloadedAudioPath && fs.existsSync(downloadedAudioPath)) fs.unlinkSync(downloadedAudioPath);
   }
 }
 
@@ -1255,7 +1275,6 @@ async function checkAndPostNews() {
           console.log(`New [${feedSource.niche}] story (${postMode}): ${item.title}`);
           const copy = await generateNewsCopy(item.title, item.contentSnippet || '', feedSource.niche);
 
-          // 2-step verified handles (people/teams/cricket boards/companies) + country/venue location tag
           const verifiedHandles = await resolveVerifiedInstagramHandles(copy.relatedHandles, {
             headline: item.title || copy.cardHeadline,
             summary: item.contentSnippet || copy.cardSummary,
@@ -1283,8 +1302,6 @@ async function checkAndPostNews() {
               continue;
             }
 
-            // Attach trending/mood audio ONLY when a static photo is converted into a Reel;
-            // keep original clip audio untouched whenever a real video clip is fetched.
             const selectedAudio = isFromStaticImage
               ? await fetchMoodMatchedInstagramAudio({
                   headline: copy.cardHeadline,
@@ -1305,6 +1322,7 @@ async function checkAndPostNews() {
                 cardHeadline: copy.cardHeadline,
                 cardSummary: copy.cardSummary,
                 storyMood: copy.storyMood,
+                audioSearchQueries: copy.audioSearchQueries,
                 useNativeIgAudio: Boolean(selectedAudio),
                 localMusicPath,
                 forceBackgroundAudio: isFromStaticImage,
@@ -1326,6 +1344,7 @@ async function checkAndPostNews() {
                   cardHeadline: copy.cardHeadline,
                   cardSummary: copy.cardSummary,
                   storyMood: copy.storyMood,
+                  audioSearchQueries: copy.audioSearchQueries,
                   useNativeIgAudio: false,
                   localMusicPath: pickLocalMoodTrack(copy.storyMood),
                   forceBackgroundAudio: true,
