@@ -50,7 +50,6 @@ const VALID_MOODS = [
   'hype_celebratory',
 ];
 
-// Pre-verified official handles so core boards, IPL teams, and major companies work even when Meta business_discovery lacks Advanced Access
 const VERIFIED_OFFICIAL_DIRECTORY = {
   iplt20: 'Indian Premier League (IPL) official account',
   bcci: 'Board of Control for Cricket in India (BCCI) official account',
@@ -78,7 +77,6 @@ const VERIFIED_OFFICIAL_DIRECTORY = {
   isro: 'ISRO official account',
   narendramodi: 'Prime Minister Narendra Modi official account',
   pmoindia: 'Prime Minister Office India official account',
-  virat_kohli: 'Virat Kohli official account (virat.kohli)',
   'virat.kohli': 'Virat Kohli official account',
   rohitsharma45: 'Rohit Sharma official account',
   surya_14kumar: 'Suryakumar Yadav official account',
@@ -126,7 +124,6 @@ const FEEDS_BY_NICHE = {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Retries across primary and fallback Gemini models when a 503/429 spike occurs
 async function generateGeminiContentWithFallback(params) {
   let lastErr;
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -496,8 +493,8 @@ Details: ${snippet}`,
         '4) caption: engaging 2-sentence Instagram caption ending with a respectful, appropriate comment prompt, followed by 4 niche hashtags plus #eviwibe, ' +
         '5) storyMood: one of ["tragic_somber", "serious_investigative", "dramatic_tense", "tech_futuristic", "hype_celebratory"], ' +
         '6) isSensitiveOrTragic: true if the news involves death, mourning, injury, tragedy, war, or disaster; otherwise false, ' +
-        '7) audioSearchQueries: 2 short Instagram audio search phrases matching storyMood, ' +
-        '8) relatedHandles: up to 5 candidate official Instagram usernames (without "@", lowercase) of the exact people (players, leaders, CEOs), cricket boards (e.g. "iplt20", "bcci", "indiancricketteam", "icc", "englandcricket", "cricketcomau", "blackcapsnz", "proteasmen"), IPL franchises (e.g. "mumbaiindians", "chennaiipl", "royalchallengers.bengaluru", "kkriders", "sunrisershyd", "delhicapitals", "rajasthanroyals", "punjabkingsipl", "gujarat_titans", "lucknowsupergiants"), or tech companies (e.g. "apple", "samsungindia", "googleindia", "openai") directly involved in the story. Always include the relevant official organization, board, team, or company handle when applicable; never guess private personal handles, and ' +
+        '7) audioSearchQueries: 2 short trending Instagram Reels music search phrases matching storyMood (e.g. for tragic_somber: ["sad emotional reels song instrumental", "emotional piano trending reels"]; for hype_celebratory: ["trending reels viral beat instrumental", "epic sports reels bgm"]), ' +
+        '8) relatedHandles: up to 5 candidate official Instagram usernames (without "@", lowercase) of the exact people, cricket boards ("iplt20", "bcci", "indiancricketteam", "icc", etc.), IPL franchises, or tech companies directly involved in the story, and ' +
         '9) locationQuery: primary country, city, or stadium name related to the story for Instagram location tagging (e.g. "India", "Cape Town", "Mumbai", "Bengaluru"), or "" if none applies.',
       responseMimeType: 'application/json',
       responseSchema: {
@@ -546,7 +543,6 @@ Details: ${snippet}`,
   return data;
 }
 
-// Queries Bing search snippets for site:instagram.com/<handle> to verify real IG profile identity without hitting IG's login wall
 async function verifyHandleViaSearchSnippet(browser, username) {
   if (!browser) return null;
   const page = await browser.newPage({
@@ -589,10 +585,6 @@ async function verifyHandleViaSearchSnippet(browser, username) {
   }
 }
 
-// 3-Tier Identity Verification:
-// 1) Pre-verified official directory (iplt20, bcci, indiancricketteam, icc, IPL teams, major tech brands)
-// 2) Meta Graph API business_discovery (if app has Advanced Access)
-// 3) Bing search snippet check + Gemini identity fact-check for any other player/person/company
 async function resolveVerifiedInstagramHandles(
   rawHandles = [],
   { headline = '', summary = '', browser = null } = {}
@@ -612,7 +604,6 @@ async function resolveVerifiedInstagramHandles(
       continue;
     }
 
-    // Tier 1: Known verified directory
     if (VERIFIED_OFFICIAL_DIRECTORY[clean]) {
       discoveredProfiles.push({
         username: clean,
@@ -624,8 +615,6 @@ async function resolveVerifiedInstagramHandles(
     }
 
     let profileData = null;
-
-    // Tier 2: Graph API business_discovery
     try {
       const url = new URL(`https://graph.facebook.com/${GRAPH_VERSION}/${igUserId}`);
       url.searchParams.set(
@@ -647,7 +636,6 @@ async function resolveVerifiedInstagramHandles(
       }
     } catch {}
 
-    // Tier 3: Search snippet verification for athletes/celebrities/companies
     if (!profileData && browser) {
       profileData = await verifyHandleViaSearchSnippet(browser, clean);
     }
@@ -739,6 +727,66 @@ function appendMentionsToCaption(caption, handles = []) {
 
   const withoutEviwibe = caption.replace(/#eviwibe\s*$/i, '').trim();
   return `${withoutEviwibe}\n${missingMentions.join(' ')} #eviwibe`;
+}
+
+// Discovers live trending Instagram Reels audio on the web when Meta's ig_audio API is unavailable
+async function discoverLiveTrendingAudioQuery(browser, { headline, storyMood, isSensitiveOrTragic }) {
+  if (!browser) return '';
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 800 },
+    userAgent:
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+  });
+
+  try {
+    const trendSearch = isSensitiveOrTragic
+      ? 'trending emotional sad instrumental reels audio india 2026'
+      : 'trending instagram reels songs viral audio india 2026';
+
+    await page.goto(`https://www.bing.com/search?q=${encodeURIComponent(trendSearch)}`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 12000,
+    });
+    await page.waitForTimeout(1500);
+
+    const snippets = await page.evaluate(() => {
+      return Array.from(document.querySelectorAll('li.b_algo'))
+        .slice(0, 6)
+        .map((li) => `${li.querySelector('h2')?.innerText || ''} - ${li.querySelector('p')?.innerText || ''}`)
+        .join('\n');
+    });
+
+    const pickRes = await generateGeminiContentWithFallback({
+      contents: `Headline: "${headline}"
+Story Mood: ${storyMood}
+Is Sensitive/Tragic: ${isSensitiveOrTragic}
+
+Live Search Results for Trending Reels Audio:
+${snippets}
+
+Return a single clean YouTube audio search query for a currently trending Reels song/instrumental that matches the mood of this story.
+CRITICAL: If isSensitiveOrTragic is true, pick an emotional/somber piano or violin instrumental—NEVER upbeat or party music.`,
+      config: {
+        systemInstruction:
+          'Return JSON with youtubeSearchQuery (string, e.g. "interstellar piano theme trending reels audio" or "trending viral reels bgm instrumental").',
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            youtubeSearchQuery: { type: Type.STRING },
+          },
+          required: ['youtubeSearchQuery'],
+        },
+      },
+    });
+
+    const parsed = JSON.parse(pickRes.text);
+    return (parsed.youtubeSearchQuery || '').trim();
+  } catch {
+    return '';
+  } finally {
+    await page.close();
+  }
 }
 
 async function fetchMoodMatchedInstagramAudio({
@@ -840,41 +888,54 @@ function pickLocalMoodTrack(storyMood) {
   return path.join(dir, chosen);
 }
 
-function downloadMoodMatchedMusicTrack(storyMood, audioSearchQueries = [], outAudioPath = './tmp_mood_music.m4a') {
+// Downloads a trending mood-matched music track via yt-dlp with multi-query fallback so animated photo Reels always get real music
+function downloadMoodMatchedMusicTrack(
+  storyMood,
+  audioSearchQueries = [],
+  liveTrendingQuery = '',
+  outAudioPath = './tmp_mood_music.m4a'
+) {
   const moodDefaultQueries = {
-    tragic_somber: 'sad emotional piano instrumental background music no copyright',
-    serious_investigative: 'breaking news dark ambient background music no copyright',
-    dramatic_tense: 'cinematic suspense tension instrumental background music no copyright',
-    tech_futuristic: 'futuristic technology ambient electronic beat no copyright',
-    hype_celebratory: 'trending viral epic sports hype beat instrumental no copyright',
+    tragic_somber: 'sad emotional piano instrumental trending reels audio',
+    serious_investigative: 'interstellar theme piano trending reels audio',
+    dramatic_tense: 'cinematic suspense tension trending reels bgm',
+    tech_futuristic: 'futuristic tech ambient beat trending reels audio',
+    hype_celebratory: 'trending viral reels bgm instrumental 2026',
   };
 
-  const baseQuery =
-    (Array.isArray(audioSearchQueries) && audioSearchQueries[0])
-      ? `${audioSearchQueries[0]} instrumental no copyright`
-      : (moodDefaultQueries[storyMood] || moodDefaultQueries.serious_investigative);
+  const searchCandidates = [
+    liveTrendingQuery,
+    ...(Array.isArray(audioSearchQueries) ? audioSearchQueries : []),
+    moodDefaultQueries[storyMood] || moodDefaultQueries.serious_investigative,
+  ].filter((q) => typeof q === 'string' && q.trim().length > 2);
 
-  try {
-    if (fs.existsSync(outAudioPath)) fs.unlinkSync(outAudioPath);
-    execFileSync(
-      'yt-dlp',
-      [
-        '--no-playlist',
-        '--max-filesize', '12M',
-        '-f', 'bestaudio[ext=m4a]/bestaudio',
-        '--download-sections', '*00:00:05-00:00:22',
-        '-o', outAudioPath,
-        `ytsearch1:${baseQuery}`,
-      ],
-      { stdio: 'ignore', timeout: 35000 }
-    );
-    if (fs.existsSync(outAudioPath) && fs.statSync(outAudioPath).size > 20_000) {
-      console.log(`Downloaded real mood-matched music track (${storyMood}): "${baseQuery}"`);
-      return outAudioPath;
+  for (const query of searchCandidates) {
+    try {
+      if (fs.existsSync(outAudioPath)) fs.unlinkSync(outAudioPath);
+      execFileSync(
+        'yt-dlp',
+        [
+          '--no-playlist',
+          '--max-filesize', '15M',
+          '--extractor-args', 'youtube:player_client=android,web',
+          '-f', 'bestaudio[ext=m4a]/bestaudio/best',
+          '--extract-audio',
+          '--audio-format', 'm4a',
+          '--download-sections', '*00:00:05-00:00:22',
+          '-o', outAudioPath,
+          `ytsearch3:${query}`,
+        ],
+        { stdio: 'ignore', timeout: 40000 }
+      );
+      if (fs.existsSync(outAudioPath) && fs.statSync(outAudioPath).size > 20_000) {
+        console.log(`Attached trending/mood music track (${storyMood}): "${query}"`);
+        return outAudioPath;
+      }
+    } catch (err) {
+      console.warn(`Music query "${query}" failed:`, err.message);
     }
-  } catch (err) {
-    console.warn('Fallback music download skipped:', err.message);
   }
+
   return '';
 }
 
@@ -1106,6 +1167,7 @@ async function renderNewsReel(
     cardHeadline,
     cardSummary,
     storyMood = 'serious_investigative',
+    isSensitiveOrTragic = false,
     audioSearchQueries = [],
     useNativeIgAudio = false,
     localMusicPath = '',
@@ -1149,15 +1211,28 @@ async function renderNewsReel(
 
     let effectiveMusicPath = localMusicPath && fs.existsSync(localMusicPath) ? localMusicPath : '';
     if (!useNativeIgAudio && !effectiveMusicPath && forceBackgroundAudio) {
-      downloadedAudioPath = downloadMoodMatchedMusicTrack(storyMood, audioSearchQueries);
+      const liveTrendQuery = await discoverLiveTrendingAudioQuery(browser, {
+        headline: cardHeadline,
+        storyMood,
+        isSensitiveOrTragic,
+      });
+      downloadedAudioPath = downloadMoodMatchedMusicTrack(
+        storyMood,
+        audioSearchQueries,
+        liveTrendQuery
+      );
       effectiveMusicPath = downloadedAudioPath;
+    }
+
+    if (forceBackgroundAudio && !useNativeIgAudio && !effectiveMusicPath) {
+      throw new Error('Could not attach trending or mood-matched audio to animated photo Reel; skipping silent upload.');
     }
 
     const ffmpegArgs = ['-y', '-i', rawVideoPath, '-i', cleanOverlayPng];
 
     if (!useNativeIgAudio && effectiveMusicPath) {
       ffmpegArgs.push('-stream_loop', '-1', '-i', effectiveMusicPath);
-      const fullFilter = `${videoFilter};[2:a]volume=0.35,afade=t=in:st=0:d=0.6,afade=t=out:st=12.5:d=1.5[outa]`;
+      const fullFilter = `${videoFilter};[2:a]volume=0.45,afade=t=in:st=0:d=0.6,afade=t=out:st=12.5:d=1.5[outa]`;
       ffmpegArgs.push('-filter_complex', fullFilter, '-map', '[outv]', '-map', '[outa]');
     } else {
       ffmpegArgs.push('-filter_complex', videoFilter, '-map', '[outv]');
@@ -1448,6 +1523,7 @@ async function checkAndPostNews() {
                 cardHeadline: copy.cardHeadline,
                 cardSummary: copy.cardSummary,
                 storyMood: copy.storyMood,
+                isSensitiveOrTragic: copy.isSensitiveOrTragic,
                 audioSearchQueries: copy.audioSearchQueries,
                 useNativeIgAudio: Boolean(selectedAudio),
                 localMusicPath,
@@ -1460,7 +1536,7 @@ async function checkAndPostNews() {
             let publishResult = await publishReelToInstagram(url, finalCaption, selectedAudio, locationId);
 
             if (publishResult.audioRejected) {
-              console.warn('IG rejected external audio_id; re-rendering Reel with mood-matched audio track:', publishResult.error);
+              console.warn('IG rejected external audio_id; re-rendering Reel with mood-matched trending music:', publishResult.error);
               await cloudinary.uploader.destroy(publicId, { resource_type: 'video' });
 
               await renderNewsReel(
@@ -1470,6 +1546,7 @@ async function checkAndPostNews() {
                   cardHeadline: copy.cardHeadline,
                   cardSummary: copy.cardSummary,
                   storyMood: copy.storyMood,
+                  isSensitiveOrTragic: copy.isSensitiveOrTragic,
                   audioSearchQueries: copy.audioSearchQueries,
                   useNativeIgAudio: false,
                   localMusicPath: pickLocalMoodTrack(copy.storyMood),
