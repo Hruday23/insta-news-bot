@@ -5,3 +5,7 @@ setTimeout(r
 
 __pycache__/
 *.py[cod]
+latest_news-*.jpg
+latest_reel-*.mp4
+raw_clip.mp4
+*.tmp

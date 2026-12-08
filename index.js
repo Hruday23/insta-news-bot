@@ -1,17 +1,23 @@
 import 'dotenv/config';
 import fs from 'fs';
+import path from 'path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import Parser from 'rss-parser';
 import { GoogleGenAI, Type } from '@google/genai';
 import { chromium } from 'playwright';
 import { v2 as cloudinary } from 'cloudinary';
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
 const parser = new Parser();
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY.trim() });
+const ai = new GoogleGenAI({ apiKey: (process.env.GEMINI_API_KEY || '').trim() });
 
 cloudinary.config({
-  cloud_name: process.env.CLOUDINARY_CLOUD_NAME.trim(),
-  api_key: process.env.CLOUDINARY_API_KEY.trim(),
-  api_secret: process.env.CLOUDINARY_API_SECRET.trim(),
+  cloud_name: (process.env.CLOUDINARY_CLOUD_NAME || '').trim(),
+  api_key: (process.env.CLOUDINARY_API_KEY || '').trim(),
+  api_secret: (process.env.CLOUDINARY_API_SECRET || '').trim(),
 });
 
 const GRAPH_VERSION = 'v22.0';
@@ -20,8 +26,20 @@ const args = process.argv.slice(2);
 const rawNicheArg = (args.find((a) => a.startsWith('--niche=')) || '').split('=')[1]?.toLowerCase();
 const activeNiche = rawNicheArg === 'ipl' ? 'cricket' : (rawNicheArg || 'general');
 
+const modeArg = (args.find((a) => a.startsWith('--mode=')) || '').split('=')[1]?.toLowerCase();
+const postMode = modeArg === 'reel' ? 'reel' : 'post';
+
 const DB_FILE = `./posted-${activeNiche}.json`;
 const LOCAL_JPG = `./latest_news-${activeNiche}.jpg`;
+const LOCAL_MP4 = `./latest_reel-${activeNiche}.mp4`;
+
+const VALID_MOODS = [
+  'tragic_somber',
+  'serious_investigative',
+  'dramatic_tense',
+  'tech_futuristic',
+  'hype_celebratory',
+];
 
 const NICHE_FEEDS = [
   {
@@ -56,6 +74,69 @@ const FEEDS_BY_NICHE = {
   cricket: NICHE_FEEDS.filter((f) => f.key === 'cricket'),
   viral: NICHE_FEEDS.filter((f) => f.key === 'viral'),
 };
+
+function getPythonCommand() {
+  for (const cmd of ['python3', 'python']) {
+    try {
+      execFileSync(cmd, ['--version'], { stdio: 'ignore' });
+      return cmd;
+    } catch {}
+  }
+  return 'python';
+}
+
+const PYTHON_CMD = getPythonCommand();
+
+function isDuplicateStory({ title, url = '', summary = '', niche = 'general' }) {
+  const historyPath = path.join(__dirname, `dedup-${niche}.json`);
+  const pyCode = [
+    'import json, sys',
+    'from pathlib import Path',
+    'from dedup_news import is_duplicate_news',
+    'd = json.loads(sys.stdin.read())',
+    'dup, reason = is_duplicate_news(',
+    "  title=d.get('title', ''),",
+    "  url=d.get('url') or None,",
+    "  summary=d.get('summary', ''),",
+    "  history_file=Path(d['historyPath']),",
+    '  retention_days=21,',
+    '  jaccard_threshold=0.62,',
+    '  seq_threshold=0.78,',
+    '  same_topic_cooldown_hours=72,',
+    ')',
+    "print(json.dumps({'dup': dup, 'reason': reason}))",
+  ].join('\n');
+
+  const out = execFileSync(PYTHON_CMD, ['-c', pyCode], {
+    cwd: __dirname,
+    input: JSON.stringify({ title, url, summary, historyPath }),
+    encoding: 'utf-8',
+  });
+  return JSON.parse(out.trim());
+}
+
+function recordPublishedStory({ title, url = '', summary = '', niche = 'general' }) {
+  const historyPath = path.join(__dirname, `dedup-${niche}.json`);
+  const pyCode = [
+    'import json, sys',
+    'from pathlib import Path',
+    'from dedup_news import record_posted_news',
+    'd = json.loads(sys.stdin.read())',
+    'record_posted_news(',
+    "  title=d.get('title', ''),",
+    "  url=d.get('url') or None,",
+    "  summary=d.get('summary', ''),",
+    "  history_file=Path(d['historyPath']),",
+    '  retention_days=21,',
+    ')',
+  ].join('\n');
+
+  execFileSync(PYTHON_CMD, ['-c', pyCode], {
+    cwd: __dirname,
+    input: JSON.stringify({ title, url, summary, historyPath }),
+    encoding: 'utf-8',
+  });
+}
 
 function isFreshRelevantArticle(item, feedKey) {
   const title = (item.title || '').toLowerCase();
@@ -93,6 +174,13 @@ function findTemplateFile() {
   throw new Error('Missing Template.png or Template.jpg in project root');
 }
 
+function findReelTemplateFile() {
+  for (const name of ['ReelTemplate.png', 'reel_template.png', 'reel-template.png']) {
+    if (fs.existsSync(`./${name}`)) return `./${name}`;
+  }
+  throw new Error('Missing ReelTemplate.png (1080x1920 transparent PNG) in project root');
+}
+
 async function isValidDecodedImage(page, dataUri) {
   if (!dataUri || !dataUri.startsWith('data:image/')) return false;
   return await page.evaluate(async (src) => {
@@ -105,7 +193,6 @@ async function isValidDecodedImage(page, dataUri) {
   }, dataUri);
 }
 
-// Vision check: rejects wrong people/jerseys and split-screen collages before rendering
 async function verifyImageMatchesHeadline(dataUri, headline, expectedSubject) {
   try {
     const match = dataUri.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
@@ -208,6 +295,73 @@ async function searchImageViaPlaywright(browser, query, headline) {
   return '';
 }
 
+async function searchAndDownloadVideo(browser, query, tempRawPath = './raw_clip.mp4') {
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 900 },
+    userAgent:
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+  });
+
+  let videoPageUrls = [];
+  try {
+    const searchUrl = `https://www.bing.com/videos/search?q=${encodeURIComponent(
+      query
+    )}&qft=+filterui:duration-short&form=VRFLTR`;
+    await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 15000 });
+    await page.waitForTimeout(2500);
+
+    videoPageUrls = await page.evaluate(() => {
+      const urls = [];
+      const cards = document.querySelectorAll('a.mc_vtvc_link, div.dg_u a');
+      for (const a of cards) {
+        const href = a.getAttribute('href') || '';
+        if (href.startsWith('http')) {
+          urls.push(href);
+        }
+        const vrhm = a.closest('[vrhm]')?.getAttribute('vrhm');
+        if (vrhm) {
+          try {
+            const meta = JSON.parse(vrhm);
+            if (meta.murl && meta.murl.startsWith('http')) urls.push(meta.murl);
+          } catch {}
+        }
+        if (urls.length >= 10) break;
+      }
+      return [...new Set(urls)];
+    });
+  } catch (err) {
+    console.error('Video search error:', err.message);
+  } finally {
+    await page.close();
+  }
+
+  for (const candidateUrl of videoPageUrls) {
+    try {
+      if (fs.existsSync(tempRawPath)) fs.unlinkSync(tempRawPath);
+
+      execFileSync(
+        'yt-dlp',
+        [
+          '--no-playlist',
+          '--max-filesize', '35M',
+          '-f', 'bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080][ext=mp4]/best',
+          '--merge-output-format', 'mp4',
+          '--download-sections', '*00:00:02-00:00:16',
+          '-o', tempRawPath,
+          candidateUrl,
+        ],
+        { stdio: 'ignore', timeout: 45000 }
+      );
+
+      if (fs.existsSync(tempRawPath) && fs.statSync(tempRawPath).size > 150_000) {
+        return tempRawPath;
+      }
+    } catch {}
+  }
+
+  return '';
+}
+
 async function generateNewsCopy(title, snippet, niche) {
   const response = await ai.models.generateContent({
     model: 'gemini-3.5-flash-lite',
@@ -216,17 +370,41 @@ Article Title: ${title}
 Details: ${snippet}`,
     config: {
       systemInstruction:
-        'You run a viral Indian Tech, Upcoming IPL 2027 & International Cricket, and Trending India Instagram page. Never frame old 2026 IPL match results as breaking news. Return: 1) cardHeadline: bold punchy headline (max 9 words, no emojis), 2) cardSummary: informative 2-3 sentence news summary (26 to 34 words) for the graphic card, 3) imageKeyword: exact full name of the primary person, product, or event in the headline plus 1 context word (e.g. "Paras Mhambrey cricket coach", "Apple iPhone 18 launch")—never use vague team-only queries that return unrelated players, and 4) caption: engaging 2-sentence Instagram caption ending with a debate question for comments, followed by 4 niche hashtags plus #eviwibe.',
+        'You run a viral Indian Tech, Upcoming IPL 2027 & International Cricket, and Trending India Instagram page. Never frame old 2026 IPL match results as breaking news. Carefully evaluate the emotional tone of the story (especially deaths, accidents, illness, grief, crime, or disasters). Return strict JSON with: ' +
+        '1) cardHeadline: bold punchy headline (max 9 words, no emojis), ' +
+        '2) cardSummary: informative 2-3 sentence news summary (26 to 34 words) for the graphic card, ' +
+        '3) imageKeyword: exact primary person/product/event name + 1 context word (never vague team-only queries), ' +
+        '4) caption: engaging 2-sentence Instagram caption ending with a respectful, appropriate comment prompt, followed by 4 niche hashtags plus #eviwibe, ' +
+        '5) storyMood: one of ["tragic_somber", "serious_investigative", "dramatic_tense", "tech_futuristic", "hype_celebratory"], ' +
+        '6) isSensitiveOrTragic: true if the news involves death, mourning, injury, tragedy, war, or disaster; otherwise false, and ' +
+        '7) audioSearchQueries: 2 short Instagram audio search phrases matching storyMood (e.g. for tragic_somber: ["sad emotional piano", "ambient somber instrumental"]; for hype_celebratory: ["epic sports stadium", "trending upbeat beat"]).',
       responseMimeType: 'application/json',
       responseSchema: {
         type: Type.OBJECT,
         properties: {
-          cardHeadline: { type: Type.STRING, description: 'Max 9 words bold headline' },
-          cardSummary: { type: Type.STRING, description: '26 to 34 words summary content' },
-          imageKeyword: { type: Type.STRING, description: 'Exact primary person/product name + 1 context word' },
-          caption: { type: Type.STRING, description: 'Instagram caption with hashtags including #eviwibe' },
+          cardHeadline: { type: Type.STRING },
+          cardSummary: { type: Type.STRING },
+          imageKeyword: { type: Type.STRING },
+          caption: { type: Type.STRING },
+          storyMood: {
+            type: Type.STRING,
+            enum: VALID_MOODS,
+          },
+          isSensitiveOrTragic: { type: Type.BOOLEAN },
+          audioSearchQueries: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+          },
         },
-        required: ['cardHeadline', 'cardSummary', 'imageKeyword', 'caption'],
+        required: [
+          'cardHeadline',
+          'cardSummary',
+          'imageKeyword',
+          'caption',
+          'storyMood',
+          'isSensitiveOrTragic',
+          'audioSearchQueries',
+        ],
       },
     },
   });
@@ -234,7 +412,110 @@ Details: ${snippet}`,
   const data = JSON.parse(response.text);
   const cleanedCaption = data.caption.replace(/#eviwibe/gi, '').trim();
   data.caption = `${cleanedCaption} #eviwibe`;
+  if (!VALID_MOODS.includes(data.storyMood)) {
+    data.storyMood = data.isSensitiveOrTragic ? 'tragic_somber' : 'serious_investigative';
+  }
   return data;
+}
+
+async function fetchMoodMatchedInstagramAudio({
+  headline,
+  storyMood,
+  isSensitiveOrTragic,
+  audioSearchQueries = [],
+}) {
+  const igUserId = (process.env.IG_USER_ID || '').trim();
+  const token = (process.env.IG_ACCESS_TOKEN || '').trim();
+
+  const candidateTracks = [];
+  const queriesToRun = [null, ...audioSearchQueries.slice(0, 2)];
+
+  for (const q of queriesToRun) {
+    try {
+      const url = new URL(`https://graph.facebook.com/${GRAPH_VERSION}/${igUserId}/ig_audio`);
+      url.searchParams.set('access_token', token);
+      url.searchParams.set('limit', '15');
+      if (q) url.searchParams.set('search_query', q);
+
+      const res = await fetch(url.toString());
+      const json = await res.json();
+      if (Array.isArray(json.data)) {
+        for (const track of json.data) {
+          if (track.audio_id && !candidateTracks.some((t) => t.audio_id === track.audio_id)) {
+            candidateTracks.push({
+              audio_id: track.audio_id,
+              title: track.title || '',
+              artist: track.artist_name || track.ig_username || '',
+              audio_type: track.audio_type || 'music',
+              is_trending_pool: q === null,
+            });
+          }
+        }
+      }
+    } catch (err) {
+      console.warn(`ig_audio query (${q || 'trending'}) skipped:`, err.message);
+    }
+  }
+
+  if (candidateTracks.length === 0) {
+    return null;
+  }
+
+  const selectionPrompt = `Headline: "${headline}"
+Detected Mood: ${storyMood}
+Is Sensitive / Death / Tragedy: ${isSensitiveOrTragic}
+
+Candidate Instagram Audio Tracks:
+${JSON.stringify(candidateTracks, null, 2)}
+
+Pick the single best audio_id that maximizes Reel reach while strictly matching the emotional tone.
+CRITICAL RULE: If isSensitiveOrTragic is true (death, accident, mourning, disaster), REJECT all happy, party, dance, pop, meme, or hype tracks. Only select a somber, sad, emotional, or calm ambient instrumental track—or return selectedAudioId: "" if none are appropriate.`;
+
+  try {
+    const response = await ai.models.generateContent({
+      model: 'gemini-3.5-flash-lite',
+      contents: selectionPrompt,
+      config: {
+        systemInstruction:
+          'You are a music supervisor for a news brand. Never pair upbeat, happy, or energetic music with tragic or death-related news. Return JSON with selectedAudioId (string, empty if none safe) and reason (string).',
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            selectedAudioId: { type: Type.STRING },
+            reason: { type: Type.STRING },
+          },
+          required: ['selectedAudioId', 'reason'],
+        },
+      },
+    });
+
+    const verdict = JSON.parse(response.text);
+    if (!verdict.selectedAudioId) {
+      console.log(`No mood-safe IG audio matched (${verdict.reason}). Falling back to local mood track.`);
+      return null;
+    }
+
+    const chosen = candidateTracks.find((t) => t.audio_id === verdict.selectedAudioId);
+    if (!chosen) return null;
+
+    console.log(
+      `Selected IG Audio: "${chosen.title}" by ${chosen.artist || 'Unknown'} (${verdict.reason})`
+    );
+    return chosen;
+  } catch (err) {
+    console.error('Audio selection error:', err.message);
+    return null;
+  }
+}
+
+function pickLocalMoodTrack(storyMood) {
+  const dir = path.join(__dirname, 'assets', 'music', storyMood);
+  if (!fs.existsSync(dir)) return '';
+  const files = fs.readdirSync(dir).filter((f) => /\.(mp3|m4a|wav)$/i.test(f));
+  if (files.length === 0) return '';
+  const chosen = files[Math.floor(Math.random() * files.length)];
+  return path.join(dir, chosen);
 }
 
 async function renderNewsCard(browser, { cardHeadline, cardSummary, articleImageBase64 }, outputPath) {
@@ -346,40 +627,139 @@ async function renderNewsCard(browser, { cardHeadline, cardSummary, articleImage
       <div class="dynamic-gradient" id="grad"></div>
       <img class="template-elements" src="${logoAndFooterOverlay}" />
       <div class="content-box" id="contentBox">
-        <div class="headline">${cardHeadline}</div>
-        <div class="summary">${cardSummary}</div>
+        <div class="headline" id="headlineText"></div>
+        <div class="summary" id="summaryText"></div>
       </div>
     </body>
     </html>`;
 
     await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 15000 });
 
-    await page.evaluate(() => {
-      const box = document.getElementById('contentBox');
-      const grad = document.getElementById('grad');
-      const rect = box.getBoundingClientRect();
-      const textTopPercent = (rect.top / 1350) * 100;
+    await page.evaluate(
+      ({ headline, summary }) => {
+        document.getElementById('headlineText').textContent = headline;
+        document.getElementById('summaryText').textContent = summary;
 
-      const fadeStart = Math.max(38, textTopPercent - 16).toFixed(1);
-      const fadeMid = Math.max(46, textTopPercent - 6).toFixed(1);
-      const solidBlack = Math.max(52, textTopPercent + 1).toFixed(1);
+        const box = document.getElementById('contentBox');
+        const grad = document.getElementById('grad');
+        const rect = box.getBoundingClientRect();
+        const textTopPercent = (rect.top / 1350) * 100;
 
-      grad.style.background = `linear-gradient(
-        180deg,
-        rgba(0, 0, 0, 0.12) 0%,
-        rgba(0, 0, 0, 0) 25%,
-        rgba(0, 0, 0, 0) ${fadeStart}%,
-        rgba(0, 0, 0, 0.72) ${fadeMid}%,
-        rgba(0, 0, 0, 1) ${solidBlack}%,
-        rgba(0, 0, 0, 1) 100%
-      )`;
-    });
+        const fadeStart = Math.max(38, textTopPercent - 16).toFixed(1);
+        const fadeMid = Math.max(46, textTopPercent - 6).toFixed(1);
+        const solidBlack = Math.max(52, textTopPercent + 1).toFixed(1);
+
+        grad.style.background = `linear-gradient(
+          180deg,
+          rgba(0, 0, 0, 0.12) 0%,
+          rgba(0, 0, 0, 0) 25%,
+          rgba(0, 0, 0, 0) ${fadeStart}%,
+          rgba(0, 0, 0, 0.72) ${fadeMid}%,
+          rgba(0, 0, 0, 1) ${solidBlack}%,
+          rgba(0, 0, 0, 1) 100%
+        )`;
+      },
+      { headline: cardHeadline, summary: cardSummary }
+    );
 
     await page.waitForTimeout(400);
     await page.screenshot({ path: outputPath, type: 'jpeg', quality: 92 });
   } finally {
     await page.close();
   }
+}
+
+function wrapTextLines(text, maxCharsPerLine) {
+  const words = text.trim().split(/\s+/);
+  const lines = [];
+  let current = '';
+  for (const word of words) {
+    if ((current + ' ' + word).trim().length <= maxCharsPerLine) {
+      current = (current + ' ' + word).trim();
+    } else {
+      if (current) lines.push(current);
+      current = word;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
+function escapeDrawtext(str) {
+  return str
+    .replace(/\\/g, '\\\\')
+    .replace(/:/g, '\\:')
+    .replace(/'/g, "\\'")
+    .replace(/%/g, '\\%');
+}
+
+function renderNewsReel(
+  { rawVideoPath, cardHeadline, cardSummary, useNativeIgAudio = false, localMusicPath = '' },
+  outputPath
+) {
+  const templatePath = findReelTemplateFile();
+
+  const headlineLines = wrapTextLines(cardHeadline.toUpperCase(), 24).slice(0, 3);
+  const summaryLines = wrapTextLines(cardSummary, 40).slice(0, 4);
+
+  const headlineStartY = 1230;
+  const lineHeightHead = 64;
+  const summaryStartY = headlineStartY + headlineLines.length * lineHeightHead + 24;
+  const lineHeightSum = 42;
+
+  const drawtextFilters = [];
+  headlineLines.forEach((line, idx) => {
+    const y = headlineStartY + idx * lineHeightHead;
+    drawtextFilters.push(
+      `drawtext=text='${escapeDrawtext(line)}':fontcolor=0xe21b1b:fontsize=54:font='Arial':x=(w-text_w)/2:y=${y}:shadowcolor=black@0.95:shadowx=3:shadowy=3`
+    );
+  });
+  summaryLines.forEach((line, idx) => {
+    const y = summaryStartY + idx * lineHeightSum;
+    drawtextFilters.push(
+      `drawtext=text='${escapeDrawtext(line)}':fontcolor=white:fontsize=32:font='Arial':x=(w-text_w)/2:y=${y}:shadowcolor=black@0.9:shadowx=2:shadowy=2`
+    );
+  });
+
+  const videoFilter = [
+    `[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1[bg]`,
+    `[bg]drawbox=x=0:y=1120:w=1080:h=800:color=black@0.72:t=fill[scrim]`,
+    `[1:v]scale=1080:1920[tpl]`,
+    `[scrim][tpl]overlay=0:0[with_tpl]`,
+    `[with_tpl]${drawtextFilters.join(',')}[outv]`,
+  ].join(';');
+
+  const ffmpegArgs = ['-y', '-i', rawVideoPath, '-i', templatePath];
+
+  if (!useNativeIgAudio && localMusicPath && fs.existsSync(localMusicPath)) {
+    ffmpegArgs.push('-stream_loop', '-1', '-i', localMusicPath);
+    const fullFilter = `${videoFilter};[2:a]volume=0.22,afade=t=out:st=12.5:d=1.5[outa]`;
+    ffmpegArgs.push(
+      '-filter_complex', fullFilter,
+      '-map', '[outv]',
+      '-map', '[outa]'
+    );
+  } else {
+    ffmpegArgs.push('-filter_complex', videoFilter, '-map', '[outv]');
+    if (useNativeIgAudio) {
+      ffmpegArgs.push('-an');
+    } else {
+      ffmpegArgs.push('-map', '0:a?');
+    }
+  }
+
+  ffmpegArgs.push(
+    '-t', '14',
+    '-c:v', 'libx264',
+    '-preset', 'fast',
+    '-crf', '22',
+    '-pix_fmt', 'yuv420p',
+    ...(useNativeIgAudio ? [] : ['-c:a', 'aac', '-b:a', '128k']),
+    '-movflags', '+faststart',
+    outputPath
+  );
+
+  execFileSync('ffmpeg', ffmpegArgs, { stdio: 'inherit', timeout: 60000 });
 }
 
 async function uploadToPublicUrl(filePath) {
@@ -390,9 +770,33 @@ async function uploadToPublicUrl(filePath) {
   return { url: result.secure_url, publicId: result.public_id };
 }
 
+async function uploadVideoToPublicUrl(filePath) {
+  const result = await cloudinary.uploader.upload(filePath, {
+    folder: 'insta-news-bot-reels',
+    resource_type: 'video',
+    format: 'mp4',
+  });
+  return { url: result.secure_url, publicId: result.public_id };
+}
+
+async function waitForMediaContainerReady(creationId, token, maxAttempts = 20) {
+  for (let i = 0; i < maxAttempts; i++) {
+    await new Promise((r) => setTimeout(r, 5000));
+    const res = await fetch(
+      `https://graph.facebook.com/${GRAPH_VERSION}/${creationId}?fields=status_code,status&access_token=${encodeURIComponent(token)}`
+    );
+    const data = await res.json();
+    if (data.status_code === 'FINISHED') return;
+    if (data.status_code === 'ERROR' || data.status_code === 'EXPIRED') {
+      throw new Error(`Reel processing failed: ${JSON.stringify(data)}`);
+    }
+  }
+  throw new Error('Timed out waiting for Instagram Reel container to finish processing');
+}
+
 async function publishToInstagram(imageUrl, caption) {
-  const igUserId = process.env.IG_USER_ID.trim();
-  const token = process.env.IG_ACCESS_TOKEN.trim();
+  const igUserId = (process.env.IG_USER_ID || '').trim();
+  const token = (process.env.IG_ACCESS_TOKEN || '').trim();
 
   const createRes = await fetch(
     `https://graph.facebook.com/${GRAPH_VERSION}/${igUserId}/media`,
@@ -432,76 +836,72 @@ async function publishToInstagram(imageUrl, caption) {
   return publishData.id;
 }
 
-import { execFileSync } from "node:child_process";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+async function publishReelToInstagram(videoUrl, caption, selectedAudio = null) {
+  const igUserId = (process.env.IG_USER_ID || '').trim();
+  const token = (process.env.IG_ACCESS_TOKEN || '').trim();
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+  const createPayload = {
+    media_type: 'REELS',
+    video_url: videoUrl,
+    caption,
+    share_to_feed: true,
+    access_token: token,
+  };
 
-function getPythonCommand() {
-  for (const cmd of ["python3", "python"]) {
-    try {
-      execFileSync(cmd, ["--version"], { stdio: "ignore" });
-      return cmd;
-    } catch {
-      // try next candidate
-    }
+  if (selectedAudio?.audio_id) {
+    createPayload.audio_configuration = {
+      audio_id: selectedAudio.audio_id,
+    };
   }
-  return "python";
+
+  let createRes = await fetch(
+    `https://graph.facebook.com/${GRAPH_VERSION}/${igUserId}/media`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(createPayload),
+    }
+  );
+  let createData = await createRes.json();
+
+  if (!createData.id && createPayload.audio_configuration) {
+    console.warn('Retrying Reel container without external audio_id:', JSON.stringify(createData));
+    delete createPayload.audio_configuration;
+    createRes = await fetch(
+      `https://graph.facebook.com/${GRAPH_VERSION}/${igUserId}/media`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(createPayload),
+      }
+    );
+    createData = await createRes.json();
+  }
+
+  if (!createData.id) {
+    throw new Error(`Reel container creation failed: ${JSON.stringify(createData)}`);
+  }
+
+  await waitForMediaContainerReady(createData.id, token);
+
+  const publishRes = await fetch(
+    `https://graph.facebook.com/${GRAPH_VERSION}/${igUserId}/media_publish`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        creation_id: createData.id,
+        access_token: token,
+      }),
+    }
+  );
+  const publishData = await publishRes.json();
+  if (!publishData.id) {
+    throw new Error(`Reel publish failed: ${JSON.stringify(publishData)}`);
+  }
+
+  return publishData.id;
 }
-
-function isDuplicateStory({ title, url = "", summary = "", niche = "general" }) {
-  const historyPath = path.join(__dirname, `dedup-${niche}.json`);
-  const pyCode = [
-    "import json, sys",
-    "from pathlib import Path",
-    "from dedup_news import is_duplicate_news",
-    "d = json.loads(sys.stdin.read())",
-    "dup, reason = is_duplicate_news(",
-    "  title=d.get('title', ''),",
-    "  url=d.get('url') or None,",
-    "  summary=d.get('summary', ''),",
-    "  history_file=Path(d['historyPath']),",
-    "  retention_days=21,",
-    "  jaccard_threshold=0.62,",
-    "  seq_threshold=0.78,",
-    "  same_topic_cooldown_hours=72,",
-    ")",
-    "print(json.dumps({'dup': dup, 'reason': reason}))",
-  ].join("\n");
-
-  const out = execFileSync(getPythonCommand(), ["-c", pyCode], {
-    cwd: __dirname,
-    input: JSON.stringify({ title, url, summary, historyPath }),
-    encoding: "utf-8",
-  });
-  return JSON.parse(out.trim());
-}
-
-function recordPublishedStory({ title, url = "", summary = "", niche = "general" }) {
-  const historyPath = path.join(__dirname, `dedup-${niche}.json`);
-  const pyCode = [
-    "import json, sys",
-    "from pathlib import Path",
-    "from dedup_news import record_posted_news",
-    "d = json.loads(sys.stdin.read())",
-    "record_posted_news(",
-    "  title=d.get('title', ''),",
-    "  url=d.get('url') or None,",
-    "  summary=d.get('summary', ''),",
-    "  history_file=Path(d['historyPath']),",
-    "  retention_days=21,",
-    ")",
-  ].join("\n");
-
-  execFileSync(getPythonCommand(), ["-c", pyCode], {
-    cwd: __dirname,
-    input: JSON.stringify({ title, url, summary, historyPath }),
-    encoding: "utf-8",
-  });
-}
-
 
 async function checkAndPostNews() {
   const state = getState();
@@ -515,18 +915,19 @@ async function checkAndPostNews() {
 
   try {
     for (const feedSource of orderedFeeds) {
-      console.log(`[${new Date().toLocaleTimeString()}] Checking ${feedSource.niche} feed...`);
+      console.log(`[${new Date().toLocaleTimeString()}] Checking ${feedSource.niche} feed (${postMode})...`);
       const feed = await parser.parseURL(feedSource.url);
       const latestItems = feed.items.slice(0, 20);
 
       for (const item of latestItems) {
         if (!item.link || state.links.includes(item.link)) continue;
         if (!isFreshRelevantArticle(item, feedSource.key)) continue;
+
         const dedupCheck = isDuplicateStory({
-          title: item.title || "",
-          url: item.link || "",
-          summary: item.contentSnippet || "",
-          niche: feedSource.niche || "general",
+          title: item.title || '',
+          url: item.link || '',
+          summary: item.contentSnippet || '',
+          niche: feedSource.key || activeNiche,
         });
         if (dedupCheck.dup) {
           console.log(`Skipping duplicate [${feedSource.niche}] (${dedupCheck.reason}): ${item.title}`);
@@ -534,32 +935,77 @@ async function checkAndPostNews() {
         }
 
         try {
-          console.log(`New [${feedSource.niche}] story: ${item.title}`);
+          console.log(`New [${feedSource.niche}] story (${postMode}): ${item.title}`);
           const copy = await generateNewsCopy(item.title, item.contentSnippet || '', feedSource.niche);
-          const articleImageBase64 = await searchImageViaPlaywright(
-            browser,
-            copy.imageKeyword,
-            copy.cardHeadline
-          );
 
-          if (!articleImageBase64) {
-            console.log(`No vision-verified photo for "${copy.imageKeyword}" — skipping.`);
-            continue;
+          let mediaId = '';
+          if (postMode === 'reel') {
+            const rawVideoPath = await searchAndDownloadVideo(browser, copy.imageKeyword);
+            if (!rawVideoPath) {
+              console.log(`No downloadable video clip for "${copy.imageKeyword}" — skipping.`);
+              continue;
+            }
+
+            const selectedAudio = await fetchMoodMatchedInstagramAudio({
+              headline: copy.cardHeadline,
+              storyMood: copy.storyMood,
+              isSensitiveOrTragic: copy.isSensitiveOrTragic,
+              audioSearchQueries: copy.audioSearchQueries,
+            });
+
+            const localMusicPath = selectedAudio ? '' : pickLocalMoodTrack(copy.storyMood);
+
+            renderNewsReel(
+              {
+                rawVideoPath,
+                cardHeadline: copy.cardHeadline,
+                cardSummary: copy.cardSummary,
+                useNativeIgAudio: Boolean(selectedAudio),
+                localMusicPath,
+              },
+              LOCAL_MP4
+            );
+
+            const { url, publicId } = await uploadVideoToPublicUrl(LOCAL_MP4);
+            mediaId = await publishReelToInstagram(url, copy.caption, selectedAudio);
+
+            if (fs.existsSync(rawVideoPath)) fs.unlinkSync(rawVideoPath);
+            if (fs.existsSync(LOCAL_MP4)) fs.unlinkSync(LOCAL_MP4);
+            await cloudinary.uploader.destroy(publicId, { resource_type: 'video' });
+          } else {
+            const articleImageBase64 = await searchImageViaPlaywright(
+              browser,
+              copy.imageKeyword,
+              copy.cardHeadline
+            );
+
+            if (!articleImageBase64) {
+              console.log(`No vision-verified photo for "${copy.imageKeyword}" — skipping.`);
+              continue;
+            }
+            console.log(`Vision-verified photo attached (${copy.imageKeyword}).`);
+
+            await renderNewsCard(browser, { ...copy, articleImageBase64 }, LOCAL_JPG);
+
+            const { url, publicId } = await uploadToPublicUrl(LOCAL_JPG);
+            mediaId = await publishToInstagram(url, copy.caption);
+
+            if (fs.existsSync(LOCAL_JPG)) fs.unlinkSync(LOCAL_JPG);
+            await cloudinary.uploader.destroy(publicId);
           }
-          console.log(`Vision-verified photo attached (${copy.imageKeyword}).`);
 
-          await renderNewsCard(browser, { ...copy, articleImageBase64 }, LOCAL_JPG);
-
-          const { url, publicId } = await uploadToPublicUrl(LOCAL_JPG);
-          const mediaId = await publishToInstagram(url, copy.caption);
-
-          console.log(`Published [${feedSource.niche}] to Instagram! Media ID: ${mediaId}`);
+          console.log(`Published [${feedSource.niche}] ${postMode} to Instagram! Media ID: ${mediaId}`);
           state.links.push(item.link);
           state.turn = (state.turn + 1) % selectedPool.length;
           saveState(state);
 
-          if (fs.existsSync(LOCAL_JPG)) fs.unlinkSync(LOCAL_JPG);
-          await cloudinary.uploader.destroy(publicId);
+          recordPublishedStory({
+            title: item.title || '',
+            url: item.link || '',
+            summary: item.contentSnippet || '',
+            niche: feedSource.key || activeNiche,
+          });
+
           postedThisRun = true;
           break;
         } catch (err) {
@@ -571,7 +1017,7 @@ async function checkAndPostNews() {
     }
   } finally {
     if (!postedThisRun) {
-      console.log(`No new unposted articles in [${activeNiche}] right now.`);
+      console.log(`No new unposted articles in [${activeNiche}] (${postMode}) right now.`);
     }
     await browser.close();
   }
@@ -584,6 +1030,3 @@ if (args.includes('--loop')) {
 } else {
   process.exit(0);
 }
-
-
-

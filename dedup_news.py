@@ -15,9 +15,21 @@ STOPWORDS = {
     "days", "ago", "breaking", "exclusive", "live",
 }
 
+TRACKING_PREFIXES = ("utm_", "fbclid", "gclid", "igshid", "ref", "source", "oc")
+
 
 def _now_utc() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _parse_iso(ts: str | None) -> datetime | None:
+    if not ts:
+        return None
+    try:
+        dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+    except Exception:
+        return None
 
 
 def canonicalize_url(url: str | None) -> str:
@@ -31,7 +43,7 @@ def canonicalize_url(url: str | None) -> str:
         filtered_qs = [
             (k, v)
             for k, v in parse_qsl(parsed.query, keep_blank_values=False)
-            if not k.lower().startswith(("utm_", "fbclid", "gclid", "igshid", "ref", "source"))
+            if not k.lower().startswith(TRACKING_PREFIXES)
         ]
         query = urlencode(sorted(filtered_qs))
         return urlunparse((scheme, netloc, path, "", query, ""))
@@ -39,22 +51,29 @@ def canonicalize_url(url: str | None) -> str:
         return url.strip().lower()
 
 
+def strip_publisher_suffix(title: str) -> str:
+    return re.sub(r"\s+[-|–—]\s+[^-|–—]{2,40}$", "", title.strip())
+
+
 def normalize_headline(text: str) -> str:
-    cleaned = text.lower()
+    cleaned = strip_publisher_suffix(text).lower()
     cleaned = re.sub(r"https?://\S+", " ", cleaned)
-    cleaned = re.sub(r"[^a-z0-9\s]+", " ", cleaned)
+    cleaned = re.sub(r"[^\w\s]+", " ", cleaned)
     tokens = [t for t in cleaned.split() if t and t not in STOPWORDS and len(t) > 1]
     return " ".join(tokens)
 
 
 def headline_fingerprint(text: str) -> str:
     norm = normalize_headline(text)
+    if not norm:
+        return ""
     sorted_key = " ".join(sorted(set(norm.split())))
     return hashlib.sha256(sorted_key.encode("utf-8")).hexdigest()[:16]
 
 
 def _token_set(text: str) -> set[str]:
-    return set(normalize_headline(text).split())
+    norm = normalize_headline(text)
+    return set(norm.split()) if norm else set()
 
 
 def _jaccard(a: set[str], b: set[str]) -> float:
@@ -76,23 +95,16 @@ def load_history(history_file: Path, retention_days: int = 21) -> list[dict]:
     cutoff = _now_utc() - timedelta(days=retention_days)
     kept: list[dict] = []
     for item in raw:
-        posted_str = item.get("posted_at")
-        if posted_str:
-            try:
-                dt = datetime.fromisoformat(posted_str.replace("Z", "+00:00"))
-                if dt.tzinfo is None:
-                    dt = dt.replace(tzinfo=timezone.utc)
-                if dt < cutoff:
-                    continue
-            except Exception:
-                pass
+        dt = _parse_iso(item.get("posted_at"))
+        if dt and dt < cutoff:
+            continue
         kept.append(item)
     return kept
 
 
 def save_history(history_file: Path, items: list[dict], max_entries: int = 1000) -> None:
     trimmed = items[-max_entries:]
-    tmp = history_file.with_suffix(".json.tmp")
+    tmp = Path(f"{history_file}.tmp")
     tmp.write_text(json.dumps(trimmed, indent=2, ensure_ascii=False), encoding="utf-8")
     tmp.replace(history_file)
 
@@ -106,12 +118,15 @@ def is_duplicate_news(
     jaccard_threshold: float = 0.62,
     seq_threshold: float = 0.78,
     same_topic_cooldown_hours: int = 72,
+    history_cache: list[dict] | None = None,
 ) -> tuple[bool, str]:
-    history = load_history(history_file, retention_days=retention_days)
+    history = history_cache if history_cache is not None else load_history(history_file, retention_days=retention_days)
     canon_url = canonicalize_url(url)
     norm_title = normalize_headline(title)
     fp = headline_fingerprint(title)
+
     title_tokens = _token_set(title)
+    combined_tokens = _token_set(f"{title} {summary[:160]}")
     now = _now_utc()
 
     for entry in history:
@@ -125,26 +140,28 @@ def is_duplicate_news(
         if norm_title and prev_norm and norm_title == prev_norm:
             return True, "exact normalized headline match"
 
-        seq_ratio = SequenceMatcher(None, norm_title, prev_norm).ratio() if (norm_title and prev_norm) else 0.0
-        if seq_ratio >= seq_threshold:
-            return True, f"high headline similarity ({seq_ratio:.2f} >= {seq_threshold})"
+        if norm_title and prev_norm:
+            seq_ratio = SequenceMatcher(None, norm_title, prev_norm).ratio()
+            if seq_ratio >= seq_threshold:
+                return True, f"high headline similarity ({seq_ratio:.2f} >= {seq_threshold})"
 
-        prev_tokens = set(entry.get("tokens", []))
-        jacc = _jaccard(title_tokens, prev_tokens)
+        prev_title_tokens = set(entry.get("title_tokens") or entry.get("tokens", []))
+        prev_combined_tokens = set(entry.get("tokens", []))
+
+        jacc = max(
+            _jaccard(title_tokens, prev_title_tokens),
+            _jaccard(combined_tokens, prev_combined_tokens),
+        )
         if jacc >= jaccard_threshold:
             return True, f"high token overlap ({jacc:.2f} >= {jaccard_threshold})"
 
-        shared = title_tokens & prev_tokens
-        if len(shared) >= 3 and jacc >= 0.45 and entry.get("posted_at"):
-            try:
-                posted_dt = datetime.fromisoformat(entry["posted_at"].replace("Z", "+00:00"))
-                if posted_dt.tzinfo is None:
-                    posted_dt = posted_dt.replace(tzinfo=timezone.utc)
+        shared = title_tokens & prev_title_tokens
+        if len(shared) >= 3 and jacc >= 0.45:
+            posted_dt = _parse_iso(entry.get("posted_at"))
+            if posted_dt:
                 hours_ago = (now - posted_dt).total_seconds() / 3600.0
                 if hours_ago < same_topic_cooldown_hours:
                     return True, f"topic cooldown active ({hours_ago:.1f}h < {same_topic_cooldown_hours}h; shared={sorted(shared)})"
-            except Exception:
-                pass
 
     return False, "unique"
 
@@ -163,6 +180,7 @@ def record_posted_news(
             "canonical_url": canonicalize_url(url),
             "norm_title": normalize_headline(title),
             "fingerprint": headline_fingerprint(title),
+            "title_tokens": sorted(_token_set(title)),
             "tokens": sorted(_token_set(f"{title} {summary[:160]}")),
             "posted_at": _now_utc().isoformat(),
         }
