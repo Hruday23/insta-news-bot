@@ -436,7 +436,7 @@ Details: ${snippet}`,
         '5) storyMood: one of ["tragic_somber", "serious_investigative", "dramatic_tense", "tech_futuristic", "hype_celebratory"], ' +
         '6) isSensitiveOrTragic: true if the news involves death, mourning, injury, tragedy, war, or disaster; otherwise false, ' +
         '7) audioSearchQueries: 2 short Instagram audio search phrases matching storyMood, ' +
-        '8) relatedHandles: up to 5 candidate official Instagram usernames (without "@", lowercase) of the exact people (players, leaders, CEOs), cricket boards (e.g. "indiancricketteam", "icc", "englandcricket", "cricketcomau", "blackcapsnz", "proteasmen"), IPL franchises (e.g. "mumbaiindians", "chennaiipl", "royalchallengers.bengaluru", "kkriders"), or tech companies (e.g. "apple", "samsungindia", "googleindia", "openai") directly involved in the story. Only include real official accounts; never guess private personal handles, and ' +
+        '8) relatedHandles: up to 5 candidate official Instagram usernames (without "@", lowercase) of the exact people (players, leaders, CEOs), cricket boards (e.g. "indiancricketteam", "icc", "englandcricket", "cricketcomau", "blackcapsnz", "proteasmen"), IPL franchises (e.g. "mumbaiindians", "chennaiipl", "royalchallengers.bengaluru", "kkriders"), or tech companies (e.g. "apple", "samsungindia", "googleindia", "openai") directly involved in the story. Always include at least the relevant official organization, board, team, or company handle when applicable; never guess private personal handles, and ' +
         '9) locationQuery: primary country, city, or stadium name related to the story for Instagram location tagging (e.g. "India", "Cape Town", "Mumbai", "Bengaluru"), or "" if none applies.',
       responseMimeType: 'application/json',
       responseSchema: {
@@ -485,10 +485,51 @@ Details: ${snippet}`,
   return data;
 }
 
-async function resolveVerifiedInstagramHandles(rawHandles = [], { headline = '', summary = '' } = {}) {
+// Fallback profile lookup via Playwright when Meta business_discovery doesn't return an account (e.g., Personal accounts or scope limits)
+async function fetchPublicProfileMetaViaPlaywright(browser, username) {
+  if (!browser) return null;
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 800 },
+    userAgent:
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+  });
+  try {
+    const res = await page.goto(`https://www.instagram.com/${username}/`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 12000,
+    });
+    if (!res || res.status() === 404) return null;
+
+    const meta = await page.evaluate(() => {
+      const title = document.querySelector('meta[property="og:title"]')?.getAttribute('content') || document.title || '';
+      const desc = document.querySelector('meta[property="og:description"]')?.getAttribute('content') || '';
+      return { title, desc };
+    });
+
+    if (!meta.title || /page not found|login/i.test(meta.title)) return null;
+    return {
+      username,
+      name: meta.title.slice(0, 100),
+      biography: meta.desc.slice(0, 200),
+      is_verified: /verified/i.test(meta.title) || /verified/i.test(meta.desc),
+    };
+  } catch {
+    return null;
+  } finally {
+    await page.close();
+  }
+}
+
+// 2-Step Verification: Checks Meta business_discovery first, falls back to Playwright public profile metadata, then audits with Gemini
+async function resolveVerifiedInstagramHandles(
+  rawHandles = [],
+  { headline = '', summary = '', browser = null } = {}
+) {
   const igUserId = (process.env.IG_USER_ID || '').trim();
   const token = (process.env.IG_ACCESS_TOKEN || '').trim();
   const discoveredProfiles = [];
+
+  console.log(`Candidate IG handles from Gemini: ${JSON.stringify(rawHandles)}`);
 
   for (const raw of rawHandles.slice(0, 5)) {
     const clean = String(raw || '')
@@ -499,6 +540,9 @@ async function resolveVerifiedInstagramHandles(rawHandles = [], { headline = '',
       continue;
     }
 
+    let profileData = null;
+
+    // Step 1A: Try Instagram Graph API business_discovery
     try {
       const url = new URL(`https://graph.facebook.com/${GRAPH_VERSION}/${igUserId}`);
       url.searchParams.set(
@@ -509,20 +553,36 @@ async function resolveVerifiedInstagramHandles(rawHandles = [], { headline = '',
 
       const res = await fetch(url.toString());
       const json = await res.json();
-      const bd = json.business_discovery;
-      if (bd?.username) {
-        discoveredProfiles.push({
+      if (json.business_discovery?.username) {
+        const bd = json.business_discovery;
+        profileData = {
           username: bd.username,
           name: bd.name || '',
           biography: (bd.biography || '').slice(0, 180),
           is_verified: Boolean(bd.is_verified),
-        });
+        };
+      } else if (json.error) {
+        console.log(`business_discovery notice for @${clean}: ${json.error.message}`);
       }
-    } catch {}
+    } catch (err) {
+      console.log(`business_discovery fetch error for @${clean}: ${err.message}`);
+    }
+
+    // Step 1B: Fallback to public web profile check if business_discovery didn't return data
+    if (!profileData && browser) {
+      profileData = await fetchPublicProfileMetaViaPlaywright(browser, clean);
+    }
+
+    if (profileData) {
+      discoveredProfiles.push(profileData);
+    } else {
+      console.log(`Handle @${clean} could not be resolved on Instagram.`);
+    }
   }
 
   if (discoveredProfiles.length === 0) return [];
 
+  // Step 2: Gemini verifies that each discovered profile actually matches the story's person/company/board
   try {
     const auditRes = await ai.models.generateContent({
       model: 'gemini-3.5-flash-lite',
@@ -588,6 +648,8 @@ async function resolveInstagramLocationId(locationQuery) {
     if (Array.isArray(json.data) && json.data.length > 0 && json.data[0].id) {
       console.log(`Resolved IG location tag: "${json.data[0].name}" (${json.data[0].id})`);
       return String(json.data[0].id);
+    } else if (json.error) {
+      console.log(`Location lookup notice for "${query}": ${json.error.message}`);
     }
   } catch (err) {
     console.warn(`Location lookup skipped for "${query}":`, err.message);
@@ -716,7 +778,6 @@ function pickLocalMoodTrack(storyMood) {
   return path.join(dir, chosen);
 }
 
-// Downloads a real mood-matched royalty-free instrumental track via yt-dlp when IG native audio is unavailable
 function downloadMoodMatchedMusicTrack(storyMood, audioSearchQueries = [], outAudioPath = './tmp_mood_music.m4a') {
   const moodDefaultQueries = {
     tragic_somber: 'sad emotional piano instrumental background music no copyright',
@@ -1278,11 +1339,14 @@ async function checkAndPostNews() {
           const verifiedHandles = await resolveVerifiedInstagramHandles(copy.relatedHandles, {
             headline: item.title || copy.cardHeadline,
             summary: item.contentSnippet || copy.cardSummary,
+            browser,
           });
           const locationId = await resolveInstagramLocationId(copy.locationQuery);
           const finalCaption = appendMentionsToCaption(copy.caption, verifiedHandles);
           if (verifiedHandles.length > 0) {
             console.log(`Verified IG tags/mentions: ${verifiedHandles.map((h) => '@' + h).join(', ')}`);
+          } else {
+            console.log('No verified IG handles attached for this story.');
           }
 
           let mediaId = '';
