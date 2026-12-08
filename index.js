@@ -737,7 +737,7 @@ Rules:
             !['p', 'reel', 'reels', 'explore', 'stories', 'instagram'].includes(clean) &&
             !verifiedHandles.includes(clean)
           ) {
-            console.log(`Google-verified IG handle: @${clean} (${item.entity} — ${item.reason})`);
+            console.log(`Google-verified IG handle: @${clean} (${item.entity} â€” ${item.reason})`);
             verifiedHandles.push(clean);
           }
         }
@@ -848,7 +848,7 @@ Live Search Results for Trending Reels Audio:
 ${snippets}
 
 Return a single clean YouTube audio search query for a currently trending Reels song/instrumental that matches the mood of this story.
-CRITICAL: If isSensitiveOrTragic is true, pick an emotional/somber piano or violin instrumental—NEVER upbeat or party music.`,
+CRITICAL: If isSensitiveOrTragic is true, pick an emotional/somber piano or violin instrumentalâ€”NEVER upbeat or party music.`,
       config: {
         systemInstruction:
           'Return JSON with youtubeSearchQuery (string, e.g. "interstellar piano theme trending reels audio" or "trending viral reels bgm instrumental").',
@@ -927,7 +927,7 @@ Candidate Instagram Audio Tracks:
 ${JSON.stringify(candidateTracks, null, 2)}
 
 Pick the single best audio_id that maximizes Reel reach while strictly matching the emotional tone.
-CRITICAL RULE: If isSensitiveOrTragic is true (death, accident, mourning, disaster), REJECT all happy, party, dance, pop, meme, or hype tracks. Only select a somber, sad, emotional, or calm ambient instrumental track—or return selectedAudioId: "" if none are appropriate.`;
+CRITICAL RULE: If isSensitiveOrTragic is true (death, accident, mourning, disaster), REJECT all happy, party, dance, pop, meme, or hype tracks. Only select a somber, sad, emotional, or calm ambient instrumental trackâ€”or return selectedAudioId: "" if none are appropriate.`;
 
   try {
     const response = await generateGeminiContentWithFallback({
@@ -1021,7 +1021,10 @@ function downloadMoodMatchedMusicTrack(
   return '';
 }
 
-// Renders a crisp transparent 1080x1920 PNG overlay via Playwright with the exact card styling, gradient fade, logo, and safe Reels UI margins
+// Renders a crisp transparent 1080x1920 PNG overlay via Playwright:
+// - Compact bottom gradient (keeps top 62%+ of the video completely clear)
+// - Centered text with no awkward left gap and full unclipped headline
+// - Website links placed cleanly ABOVE Instagram's handle & description zone
 async function renderTransparentReelGraphicsPng(
   browser,
   { cardHeadline, cardSummary },
@@ -1033,7 +1036,6 @@ async function renderTransparentReelGraphicsPng(
 
   const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
   try {
-    // Extract only the red top-left logo and the bottom website bar, shifting the bottom bar up above Instagram's Reels caption zone
     const logoAndFooterDataUrl = await page.evaluate(async (src) => {
       return new Promise((resolve) => {
         const img = new Image();
@@ -1051,22 +1053,23 @@ async function renderTransparentReelGraphicsPng(
               const i = (y * 1080 + x) * 4;
               const r = d[i], g = d[i + 1], b = d[i + 2];
               const isRedLogo = y < 340 && x < 340 && r > 130 && g < 100 && b < 100;
-              const isBottomLinks = y >= 1700 && y <= 1810;
+              // Extract the white website links strip from the bottom of ReelTemplate.png (white text/icons only)
+              const isFooterPixels = y >= 1660 && y <= 1830 && r > 170 && g > 170 && b > 170;
 
-              if (!isRedLogo && !isBottomLinks) {
+              if (!isRedLogo && !isFooterPixels) {
                 d[i + 3] = 0;
               }
             }
           }
           ctx.putImageData(frame, 0, 0);
 
-          // Reposition the website strip up by 190px so it never overlaps Instagram's bottom Reels caption
+          // Place red logo at top-left and shift website strip up to y=1455 (above IG handle & caption)
           const outCanvas = document.createElement('canvas');
           outCanvas.width = 1080;
           outCanvas.height = 1920;
           const outCtx = outCanvas.getContext('2d');
-          outCtx.drawImage(canvas, 0, 0, 1080, 400, 0, 0, 1080, 400);
-          outCtx.drawImage(canvas, 0, 1690, 1080, 140, 0, 1495, 1080, 140);
+          outCtx.drawImage(canvas, 0, 0, 360, 360, 0, 0, 360, 360);
+          outCtx.drawImage(canvas, 0, 1660, 1080, 170, 0, 1445, 1080, 170);
           resolve(outCanvas.toDataURL('image/png'));
         };
         img.src = src;
@@ -1100,12 +1103,12 @@ async function renderTransparentReelGraphicsPng(
           z-index: 2;
           pointer-events: none;
         }
-        /* Positioned safely above the website strip (y=1495) and left of IG right-side action buttons */
+        /* Balanced margins: clears right-side IG icons without creating a wide left gap, sits cleanly above website strip (y=1470) */
         .content-box {
           position: absolute;
-          bottom: 435px;
-          left: 52px;
-          right: 135px;
+          bottom: 455px;
+          left: 44px;
+          right: 112px;
           text-align: center;
           z-index: 3;
           display: flex;
@@ -1113,21 +1116,21 @@ async function renderTransparentReelGraphicsPng(
           align-items: center;
         }
         .headline {
-          font-size: 50px;
+          font-size: 46px;
           font-weight: 900;
-          line-height: 1.14;
+          line-height: 1.13;
           color: #e21b1b;
           text-transform: uppercase;
-          margin-bottom: 16px;
-          text-shadow: 0 3px 18px rgba(0, 0, 0, 0.98);
+          margin-bottom: 12px;
+          text-shadow: 0 3px 16px rgba(0, 0, 0, 0.98);
         }
         .summary {
-          font-size: 28px;
+          font-size: 26px;
           font-weight: 600;
-          line-height: 1.38;
+          line-height: 1.35;
           color: #ffffff;
-          max-width: 880px;
-          text-shadow: 0 2px 12px rgba(0, 0, 0, 0.95);
+          max-width: 910px;
+          text-shadow: 0 2px 10px rgba(0, 0, 0, 0.95);
         }
       </style>
     </head>
@@ -1153,17 +1156,17 @@ async function renderTransparentReelGraphicsPng(
         const rect = box.getBoundingClientRect();
         const textTopPercent = (rect.top / 1920) * 100;
 
-        const fadeStart = Math.max(42, textTopPercent - 12).toFixed(1);
-        const fadeMid = Math.max(48, textTopPercent - 4).toFixed(1);
-        const solidBlack = Math.max(54, textTopPercent + 2).toFixed(1);
+        // Compact gradient: starts only ~7% above the headline so the video stays wide open
+        const fadeStart = Math.max(54, textTopPercent - 7).toFixed(1);
+        const fadeMid = Math.max(58, textTopPercent - 2).toFixed(1);
+        const solidBlack = Math.max(62, textTopPercent + 3).toFixed(1);
 
         grad.style.background = `linear-gradient(
           180deg,
-          rgba(0, 0, 0, 0.14) 0%,
-          rgba(0, 0, 0, 0) 22%,
+          rgba(0, 0, 0, 0) 0%,
           rgba(0, 0, 0, 0) ${fadeStart}%,
-          rgba(0, 0, 0, 0.78) ${fadeMid}%,
-          rgba(0, 0, 0, 0.96) ${solidBlack}%,
+          rgba(0, 0, 0, 0.72) ${fadeMid}%,
+          rgba(0, 0, 0, 0.95) ${solidBlack}%,
           rgba(0, 0, 0, 1) 100%
         )`;
       },
@@ -1665,7 +1668,7 @@ async function checkAndPostNews() {
           });
           if (isIplStory(item.title, item.contentSnippet, feedSource.niche)) {
             verifiedHandles = [...new Set([...ALL_IPL_TEAM_HANDLES, ...verifiedHandles])];
-            console.log('IPL story detected — tagging @iplt20, @bcci, and all 10 IPL franchises.');
+            console.log('IPL story detected â€” tagging @iplt20, @bcci, and all 10 IPL franchises.');
           }
 
           const locationId = await resolveInstagramLocationId(copy.locationQuery);
@@ -1681,7 +1684,7 @@ async function checkAndPostNews() {
             let isFromStaticImage = false;
             let rawVideoPath = await searchAndDownloadVideo(browser, copy.imageKeyword, copy.cardHeadline);
             if (!rawVideoPath) {
-              console.log(`No vision-verified video clip for "${copy.imageKeyword}" — falling back to animated photo.`);
+              console.log(`No vision-verified video clip for "${copy.imageKeyword}" â€” falling back to animated photo.`);
               const fallbackImg = await searchImageViaPlaywright(browser, copy.imageKeyword, copy.cardHeadline);
               if (fallbackImg) {
                 rawVideoPath = buildMotionClipFromImage(fallbackImg);
@@ -1689,7 +1692,7 @@ async function checkAndPostNews() {
               }
             }
             if (!rawVideoPath) {
-              console.log(`No usable video or verified photo for "${copy.imageKeyword}" — skipping.`);
+              console.log(`No usable video or verified photo for "${copy.imageKeyword}" â€” skipping.`);
               continue;
             }
 
@@ -1774,7 +1777,7 @@ async function checkAndPostNews() {
             );
 
             if (!articleImageBase64) {
-              console.log(`No vision-verified photo for "${copy.imageKeyword}" — skipping.`);
+              console.log(`No vision-verified photo for "${copy.imageKeyword}" â€” skipping.`);
               continue;
             }
             console.log(`Vision-verified photo attached (${copy.imageKeyword}).`);
