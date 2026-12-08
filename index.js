@@ -50,43 +50,27 @@ const VALID_MOODS = [
   'hype_celebratory',
 ];
 
-const VERIFIED_OFFICIAL_DIRECTORY = {
-  iplt20: 'Indian Premier League (IPL) official account',
-  bcci: 'Board of Control for Cricket in India (BCCI) official account',
-  indiancricketteam: 'Indian Cricket Team official account',
-  icc: 'International Cricket Council (ICC) official account',
-  mumbaiindians: 'Mumbai Indians IPL franchise official account',
-  chennaiipl: 'Chennai Super Kings IPL franchise official account',
-  'royalchallengers.bengaluru': 'Royal Challengers Bengaluru IPL franchise official account',
-  kkriders: 'Kolkata Knight Riders IPL franchise official account',
-  sunrisershyd: 'Sunrisers Hyderabad IPL franchise official account',
-  delhicapitals: 'Delhi Capitals IPL franchise official account',
-  rajasthanroyals: 'Rajasthan Royals IPL franchise official account',
-  punjabkingsipl: 'Punjab Kings IPL franchise official account',
-  gujarat_titans: 'Gujarat Titans IPL franchise official account',
-  lucknowsupergiants: 'Lucknow Super Giants IPL franchise official account',
-  englandcricket: 'England Cricket official account',
-  cricketcomau: 'Cricket Australia official account',
-  blackcapsnz: 'New Zealand Blackcaps official account',
-  proteasmen: 'South Africa Proteas Men official account',
-  apple: 'Apple official account',
-  samsungindia: 'Samsung India official account',
-  googleindia: 'Google India official account',
-  openai: 'OpenAI official account',
-  nvidia: 'NVIDIA official account',
-  isro: 'ISRO official account',
-  narendramodi: 'Prime Minister Narendra Modi official account',
-  pmoindia: 'Prime Minister Office India official account',
-  'virat.kohli': 'Virat Kohli official account',
-  rohitsharma45: 'Rohit Sharma official account',
-  surya_14kumar: 'Suryakumar Yadav official account',
-  jaspritb1: 'Jasprit Bumrah official account',
-  hardikpandya93: 'Hardik Pandya official account',
-  klrahul: 'KL Rahul official account',
-  shubmangill: 'Shubman Gill official account',
-  rishabpant: 'Rishabh Pant official account',
-  mahi7781: 'MS Dhoni official account',
-};
+const ALL_IPL_TEAM_HANDLES = [
+  'iplt20',
+  'bcci',
+  'chennaiipl',
+  'mumbaiindians',
+  'royalchallengers.bengaluru',
+  'kkriders',
+  'sunrisershyd',
+  'delhicapitals',
+  'rajasthanroyals',
+  'punjabkingsipl',
+  'gujarat_titans',
+  'lucknowsupergiants',
+];
+
+function isIplStory(title = '', summary = '', feedNiche = '') {
+  const combined = `${title} ${summary} ${feedNiche}`;
+  return /\b(ipl|tata\s*ipl|ipl\s*20\d{2}|mini[- ]auction|mega[- ]auction|csk|chennai\s*super\s*kings|mumbai\s*indians|rcb|royal\s*challengers|kkr|kolkata\s*knight\s*riders|srh|sunrisers|delhi\s*capitals|rajasthan\s*royals|pbks|punjab\s*kings|gujarat\s*titans|lsg|lucknow\s*super\s*giants)\b/i.test(
+    combined
+  );
+}
 
 const NICHE_FEEDS = [
   {
@@ -493,8 +477,8 @@ Details: ${snippet}`,
         '4) caption: engaging 2-sentence Instagram caption ending with a respectful, appropriate comment prompt, followed by 4 niche hashtags plus #eviwibe, ' +
         '5) storyMood: one of ["tragic_somber", "serious_investigative", "dramatic_tense", "tech_futuristic", "hype_celebratory"], ' +
         '6) isSensitiveOrTragic: true if the news involves death, mourning, injury, tragedy, war, or disaster; otherwise false, ' +
-        '7) audioSearchQueries: 2 short trending Instagram Reels music search phrases matching storyMood (e.g. for tragic_somber: ["sad emotional reels song instrumental", "emotional piano trending reels"]; for hype_celebratory: ["trending reels viral beat instrumental", "epic sports reels bgm"]), ' +
-        '8) relatedHandles: up to 5 candidate official Instagram usernames (without "@", lowercase) of the exact people, cricket boards ("iplt20", "bcci", "indiancricketteam", "icc", etc.), IPL franchises, or tech companies directly involved in the story, and ' +
+        '7) audioSearchQueries: 2 short trending Instagram Reels music search phrases matching storyMood, ' +
+        '8) tagEntities: up to 4 exact real-world names of people, cricket boards/leagues (e.g. "IPL", "BCCI", "Team India", "ICC"), IPL franchises, or tech companies (e.g. "Samsung India", "Apple", "Google India") directly featured in the story that should be tagged on Instagram, and ' +
         '9) locationQuery: primary country, city, or stadium name related to the story for Instagram location tagging (e.g. "India", "Cape Town", "Mumbai", "Bengaluru"), or "" if none applies.',
       responseMimeType: 'application/json',
       responseSchema: {
@@ -513,7 +497,7 @@ Details: ${snippet}`,
             type: Type.ARRAY,
             items: { type: Type.STRING },
           },
-          relatedHandles: {
+          tagEntities: {
             type: Type.ARRAY,
             items: { type: Type.STRING },
           },
@@ -527,7 +511,7 @@ Details: ${snippet}`,
           'storyMood',
           'isSensitiveOrTragic',
           'audioSearchQueries',
-          'relatedHandles',
+          'tagEntities',
           'locationQuery',
         ],
       },
@@ -543,156 +527,115 @@ Details: ${snippet}`,
   return data;
 }
 
-async function verifyHandleViaSearchSnippet(browser, username) {
-  if (!browser) return null;
+async function searchInstagramHandleViaWeb(browser, entityName) {
+  if (!browser || !entityName) return '';
   const page = await browser.newPage({
     viewport: { width: 1280, height: 800 },
     userAgent:
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
   });
   try {
-    const q = `site:instagram.com/${username}`;
+    const q = `site:instagram.com "${entityName}" official`;
     await page.goto(`https://www.bing.com/search?q=${encodeURIComponent(q)}`, {
       waitUntil: 'domcontentloaded',
       timeout: 12000,
     });
     await page.waitForTimeout(1500);
 
-    const hit = await page.evaluate((targetUser) => {
-      const items = document.querySelectorAll('li.b_algo');
-      for (const li of items) {
-        const link = li.querySelector('a')?.href || '';
-        const title = li.querySelector('h2')?.innerText || '';
-        const snippet = li.querySelector('.b_caption p, p')?.innerText || '';
-        if (link.toLowerCase().includes(`instagram.com/${targetUser}`)) {
-          return { title, snippet };
-        }
-      }
-      return null;
-    }, username);
+    const results = await page.evaluate(() => {
+      return Array.from(document.querySelectorAll('li.b_algo'))
+        .slice(0, 5)
+        .map((li) => ({
+          url: li.querySelector('a')?.href || '',
+          title: li.querySelector('h2')?.innerText || '',
+          snippet: li.querySelector('.b_caption p, p')?.innerText || '',
+        }));
+    });
 
-    if (!hit || !hit.title) return null;
-    return {
-      username,
-      name: hit.title.slice(0, 120),
-      biography: hit.snippet.slice(0, 220),
-      is_verified: true,
-    };
+    for (const r of results) {
+      const m = r.url.match(/instagram\.com\/([a-zA-Z0-9._]{1,30})\/?(?:$|\?)/i);
+      if (!m) continue;
+      const slug = m[1].toLowerCase();
+      if (['p', 'reel', 'reels', 'explore', 'stories', 'tv', 'accounts'].includes(slug)) continue;
+      return slug;
+    }
+    return '';
   } catch {
-    return null;
+    return '';
   } finally {
     await page.close();
   }
 }
 
-async function resolveVerifiedInstagramHandles(
-  rawHandles = [],
+async function resolveVerifiedHandlesViaGoogleSearch(
+  tagEntities = [],
   { headline = '', summary = '', browser = null } = {}
 ) {
-  const igUserId = (process.env.IG_USER_ID || '').trim();
-  const token = (process.env.IG_ACCESS_TOKEN || '').trim();
-  const discoveredProfiles = [];
+  const entities = (tagEntities || [])
+    .map((e) => String(e || '').trim())
+    .filter(Boolean)
+    .slice(0, 4);
 
-  console.log(`Candidate IG handles from Gemini: ${JSON.stringify(rawHandles)}`);
+  if (entities.length === 0) return [];
+  console.log(`Searching Google for official IG handles of: ${JSON.stringify(entities)}`);
 
-  for (const raw of rawHandles.slice(0, 5)) {
-    const clean = String(raw || '')
-      .replace(/^@+/, '')
-      .trim()
-      .toLowerCase();
-    if (!clean || !/^[a-z0-9._]{1,30}$/.test(clean) || discoveredProfiles.some((p) => p.username === clean)) {
-      continue;
-    }
-
-    if (VERIFIED_OFFICIAL_DIRECTORY[clean]) {
-      discoveredProfiles.push({
-        username: clean,
-        name: VERIFIED_OFFICIAL_DIRECTORY[clean],
-        biography: VERIFIED_OFFICIAL_DIRECTORY[clean],
-        is_verified: true,
-      });
-      continue;
-    }
-
-    let profileData = null;
-    try {
-      const url = new URL(`https://graph.facebook.com/${GRAPH_VERSION}/${igUserId}`);
-      url.searchParams.set(
-        'fields',
-        `business_discovery.username(${clean}){username,name,biography,is_verified}`
-      );
-      url.searchParams.set('access_token', token);
-
-      const res = await fetch(url.toString());
-      const json = await res.json();
-      if (json.business_discovery?.username) {
-        const bd = json.business_discovery;
-        profileData = {
-          username: bd.username,
-          name: bd.name || '',
-          biography: (bd.biography || '').slice(0, 180),
-          is_verified: Boolean(bd.is_verified),
-        };
-      }
-    } catch {}
-
-    if (!profileData && browser) {
-      profileData = await verifyHandleViaSearchSnippet(browser, clean);
-    }
-
-    if (profileData) {
-      discoveredProfiles.push(profileData);
-    } else {
-      console.log(`Handle @${clean} could not be verified on Instagram.`);
-    }
-  }
-
-  if (discoveredProfiles.length === 0) return [];
+  const verifiedHandles = [];
 
   try {
-    const auditRes = await generateGeminiContentWithFallback({
-      contents: `News Headline: "${headline}"
+    const searchPrompt = `News Headline: "${headline}"
 News Summary: "${summary}"
+Entities to tag: ${JSON.stringify(entities)}
 
-Discovered Instagram Profiles:
-${JSON.stringify(discoveredProfiles, null, 2)}
+Use Google Search to find the exact official Instagram username (@handle) for each entity above by checking site:instagram.com results.
+Rules:
+1. Only include accounts confirmed via Google Search results (instagram.com/<username>) to be the real, official account of that person, cricket board, sports team, or brand.
+2. For Indian tech/sports news, prefer the official Indian regional handle (e.g., samsungindia, googleindia, iplt20, bcci, indiancricketteam) or the official global handle (e.g., apple, samsung, icc) if no regional handle exists.
+3. Reject fan pages, meme accounts, or unverified lookalikes.
+4. Return ONLY a JSON object in this exact format (no markdown fences):
+{"verified":[{"entity":"Entity Name","username":"exact_handle","reason":"why this is confirmed official"}]}`;
 
-Verify which of these Instagram profiles genuinely belong to the exact person, cricket board/team, or company mentioned in the news story.`,
+    const response = await generateGeminiContentWithFallback({
+      contents: searchPrompt,
       config: {
-        systemInstruction:
-          'You are a strict fact-checker verifying Instagram tags for a news publication. Approve a username ONLY if its display name or biography clearly confirms it is the official account of the exact person, cricket board, sports team, or company relevant to the story. Reject fan pages, parody accounts, or unrelated individuals.',
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            approvedUsernames: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING },
-            },
-            rejectedReasons: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING },
-            },
-          },
-          required: ['approvedUsernames', 'rejectedReasons'],
-        },
+        tools: [{ googleSearch: {} }],
       },
     });
 
-    const verdict = JSON.parse(auditRes.text);
-    for (const note of verdict.rejectedReasons || []) {
-      console.log(`Tag verification rejected handle: ${note}`);
+    const rawText = (response.text || '').trim();
+    const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      const parsed = JSON.parse(jsonMatch[0]);
+      for (const item of parsed.verified || []) {
+        const clean = String(item.username || '')
+          .replace(/^@+/, '')
+          .trim()
+          .toLowerCase();
+        if (
+          clean &&
+          /^[a-z0-9._]{1,30}$/.test(clean) &&
+          !['p', 'reel', 'reels', 'explore', 'stories', 'instagram'].includes(clean) &&
+          !verifiedHandles.includes(clean)
+        ) {
+          console.log(`Google-verified IG handle: @${clean} (${item.entity} — ${item.reason})`);
+          verifiedHandles.push(clean);
+        }
+      }
     }
-
-    const allowedSet = new Set(discoveredProfiles.map((p) => p.username.toLowerCase()));
-    return (verdict.approvedUsernames || [])
-      .map((u) => String(u).replace(/^@+/, '').trim().toLowerCase())
-      .filter((u) => allowedSet.has(u))
-      .slice(0, 4);
   } catch (err) {
-    console.error('Handle identity verification error:', err.message);
-    return [];
+    console.warn('Google Search handle lookup fallback triggered:', err.message);
   }
+
+  if (verifiedHandles.length === 0 && browser) {
+    for (const entity of entities) {
+      const slug = await searchInstagramHandleViaWeb(browser, entity);
+      if (slug && !verifiedHandles.includes(slug)) {
+        console.log(`Web-search verified IG handle: @${slug} (${entity})`);
+        verifiedHandles.push(slug);
+      }
+    }
+  }
+
+  return verifiedHandles.slice(0, 4);
 }
 
 async function resolveInstagramLocationId(locationQuery) {
@@ -729,7 +672,6 @@ function appendMentionsToCaption(caption, handles = []) {
   return `${withoutEviwibe}\n${missingMentions.join(' ')} #eviwibe`;
 }
 
-// Discovers live trending Instagram Reels audio on the web when Meta's ig_audio API is unavailable
 async function discoverLiveTrendingAudioQuery(browser, { headline, storyMood, isSensitiveOrTragic }) {
   if (!browser) return '';
   const page = await browser.newPage({
@@ -888,7 +830,6 @@ function pickLocalMoodTrack(storyMood) {
   return path.join(dir, chosen);
 }
 
-// Downloads a trending mood-matched music track via yt-dlp with multi-query fallback so animated photo Reels always get real music
 function downloadMoodMatchedMusicTrack(
   storyMood,
   audioSearchQueries = [],
@@ -1293,6 +1234,70 @@ async function waitForMediaContainerReady(creationId, token, maxAttempts = 20) {
   throw new Error('Timed out waiting for Instagram Reel container to finish processing');
 }
 
+// Creates an IG media container and prunes any single username whose privacy settings block Tag People, keeping all allowed tags intact
+async function createContainerWithSmartUserTags(igUserId, token, basePayload, candidateTags = []) {
+  let activeTags = [...candidateTags];
+
+  while (true) {
+    const payload = { ...basePayload, access_token: token };
+    if (activeTags.length > 0) {
+      payload.user_tags = activeTags;
+    }
+
+    const res = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${igUserId}/media`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+
+    if (data.id) {
+      if (activeTags.length > 0) {
+        console.log(`Attached native Tag People (user_tags): ${activeTags.map((t) => '@' + t.username).join(', ')}`);
+      }
+      return data;
+    }
+
+    if (activeTags.length === 0) {
+      return data;
+    }
+
+    const errMsg = JSON.stringify(data);
+    console.warn(`user_tags rejected (${errMsg})`);
+
+    const blockedMatch = activeTags.find((t) =>
+      new RegExp(`\\b${t.username.replace(/\./g, '\\.')}\\b`, 'i').test(errMsg)
+    );
+    if (blockedMatch) {
+      console.log(`Removing @${blockedMatch.username} from Tag People (account restricts tags) and retrying remaining tags...`);
+      activeTags = activeTags.filter((t) => t.username !== blockedMatch.username);
+      continue;
+    }
+
+    if (activeTags.length > 1) {
+      console.log('Testing each handle individually for Tag People eligibility...');
+      const allowedTags = [];
+      for (const singleTag of activeTags) {
+        const probeRes = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${igUserId}/media`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...basePayload, user_tags: [singleTag], access_token: token }),
+        });
+        const probeData = await probeRes.json();
+        if (probeData.id) {
+          allowedTags.push(singleTag);
+        } else {
+          console.log(`Skipping Tag People for @${singleTag.username} (privacy restricted)`);
+        }
+      }
+      activeTags = allowedTags;
+      continue;
+    }
+
+    activeTags = [];
+  }
+}
+
 async function publishToInstagram(imageUrl, caption, { verifiedHandles = [], locationId = null } = {}) {
   const igUserId = (process.env.IG_USER_ID || '').trim();
   const token = (process.env.IG_ACCESS_TOKEN || '').trim();
@@ -1303,44 +1308,19 @@ async function publishToInstagram(imageUrl, caption, { verifiedHandles = [], loc
     { x: 0.35, y: 0.48 },
     { x: 0.65, y: 0.48 },
   ];
-  const userTags = verifiedHandles.slice(0, 4).map((username, idx) => ({
+  const userTags = verifiedHandles.slice(0, 15).map((username, idx) => ({
     username,
-    x: tagCoordinates[idx].x,
-    y: tagCoordinates[idx].y,
+    x: tagCoordinates[idx % tagCoordinates.length].x,
+    y: tagCoordinates[idx % tagCoordinates.length].y,
   }));
 
-  const createPayload = {
+  const basePayload = {
     image_url: imageUrl,
     caption,
-    access_token: token,
   };
-  if (userTags.length > 0) createPayload.user_tags = userTags;
-  if (locationId) createPayload.location_id = locationId;
+  if (locationId) basePayload.location_id = locationId;
 
-  let createRes = await fetch(
-    `https://graph.facebook.com/${GRAPH_VERSION}/${igUserId}/media`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(createPayload),
-    }
-  );
-  let createData = await createRes.json();
-
-  if (!createData.id && createPayload.user_tags) {
-    console.warn('Retrying post container without photo user_tags:', JSON.stringify(createData));
-    delete createPayload.user_tags;
-    createRes = await fetch(
-      `https://graph.facebook.com/${GRAPH_VERSION}/${igUserId}/media`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(createPayload),
-      }
-    );
-    createData = await createRes.json();
-  }
-
+  const createData = await createContainerWithSmartUserTags(igUserId, token, basePayload, userTags);
   if (!createData.id) {
     throw new Error(`Container creation failed: ${JSON.stringify(createData)}`);
   }
@@ -1366,38 +1346,36 @@ async function publishToInstagram(imageUrl, caption, { verifiedHandles = [], loc
   return publishData.id;
 }
 
-async function publishReelToInstagram(videoUrl, caption, selectedAudio = null, locationId = null) {
+async function publishReelToInstagram(
+  videoUrl,
+  caption,
+  selectedAudio = null,
+  locationId = null,
+  verifiedHandles = []
+) {
   const igUserId = (process.env.IG_USER_ID || '').trim();
   const token = (process.env.IG_ACCESS_TOKEN || '').trim();
 
-  const createPayload = {
+  const reelUserTags = verifiedHandles.slice(0, 15).map((username) => ({ username }));
+
+  const basePayload = {
     media_type: 'REELS',
     video_url: videoUrl,
     caption,
     share_to_feed: true,
-    access_token: token,
   };
-
   if (selectedAudio?.audio_id) {
-    createPayload.audio_configuration = {
+    basePayload.audio_configuration = {
       audio_id: selectedAudio.audio_id,
     };
   }
   if (locationId) {
-    createPayload.location_id = locationId;
+    basePayload.location_id = locationId;
   }
 
-  const createRes = await fetch(
-    `https://graph.facebook.com/${GRAPH_VERSION}/${igUserId}/media`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(createPayload),
-    }
-  );
-  const createData = await createRes.json();
+  const createData = await createContainerWithSmartUserTags(igUserId, token, basePayload, reelUserTags);
 
-  if (!createData.id && createPayload.audio_configuration) {
+  if (!createData.id && basePayload.audio_configuration) {
     return { id: null, audioRejected: true, error: JSON.stringify(createData) };
   }
 
@@ -1473,11 +1451,16 @@ async function checkAndPostNews() {
           console.log(`New [${feedSource.niche}] story (${postMode}): ${item.title}`);
           const copy = await generateNewsCopy(item.title, item.contentSnippet || '', feedSource.niche);
 
-          const verifiedHandles = await resolveVerifiedInstagramHandles(copy.relatedHandles, {
+          let verifiedHandles = await resolveVerifiedHandlesViaGoogleSearch(copy.tagEntities, {
             headline: item.title || copy.cardHeadline,
             summary: item.contentSnippet || copy.cardSummary,
             browser,
           });
+          if (isIplStory(item.title, item.contentSnippet, feedSource.niche)) {
+            verifiedHandles = [...new Set([...ALL_IPL_TEAM_HANDLES, ...verifiedHandles])];
+            console.log('IPL story detected — tagging @iplt20, @bcci, and all 10 IPL franchises.');
+          }
+
           const locationId = await resolveInstagramLocationId(copy.locationQuery);
           const finalCaption = appendMentionsToCaption(copy.caption, verifiedHandles);
           if (verifiedHandles.length > 0) {
@@ -1533,7 +1516,13 @@ async function checkAndPostNews() {
             );
 
             let { url, publicId } = await uploadVideoToPublicUrl(LOCAL_MP4);
-            let publishResult = await publishReelToInstagram(url, finalCaption, selectedAudio, locationId);
+            let publishResult = await publishReelToInstagram(
+              url,
+              finalCaption,
+              selectedAudio,
+              locationId,
+              verifiedHandles
+            );
 
             if (publishResult.audioRejected) {
               console.warn('IG rejected external audio_id; re-rendering Reel with mood-matched trending music:', publishResult.error);
@@ -1556,7 +1545,13 @@ async function checkAndPostNews() {
               );
 
               ({ url, publicId } = await uploadVideoToPublicUrl(LOCAL_MP4));
-              publishResult = await publishReelToInstagram(url, finalCaption, null, locationId);
+              publishResult = await publishReelToInstagram(
+                url,
+                finalCaption,
+                null,
+                locationId,
+                verifiedHandles
+              );
             }
 
             mediaId = publishResult.id;
