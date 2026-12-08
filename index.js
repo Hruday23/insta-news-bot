@@ -99,12 +99,12 @@ const ENTITY_TO_VERIFIED_HANDLE = {
   apple: 'apple',
   samsung: 'samsung',
   'samsung india': 'samsungindia',
+  xiaomi: 'xiaomiindia',
+  'xiaomi india': 'xiaomiindia',
   google: 'google',
   'google india': 'googleindia',
   oneplus: 'oneplus',
   'oneplus india': 'oneplus_india',
-  xiaomi: 'xiaomiindia',
-  'xiaomi india': 'xiaomiindia',
   realme: 'realmeindia',
   vivo: 'vivo_india',
   oppo: 'oppoindia',
@@ -349,11 +349,11 @@ async function verifyImageMatchesHeadline(dataUri, headline, expectedSubject) {
         `Headline: "${headline}"
 Expected main subject: "${expectedSubject}"
 
-Does this image accurately match the headline and show the expected subject (not a different famous player/person, and not a split-screen multi-photo collage)?`,
+Does this image/video frame accurately match the headline and show the expected subject (not unrelated food/objects/cupcakes, not a different famous player/person, and not a split-screen multi-photo collage)?`,
       ],
       config: {
         systemInstruction:
-          'You are a strict photo editor for a news page. Return match=false if the image is blurry, pixelated, low-resolution, a YouTube thumbnail with large background text/banners, a split-screen collage, has watermarks, or shows the wrong person/team.',
+          'You are a strict photo & video editor for a news page. Return match=false if the visual is unrelated to the news subject (e.g. food/cupcakes on a smartphone launch), blurry, pixelated, low-resolution, a YouTube thumbnail with large background text/banners, a split-screen collage, has watermarks, or shows the wrong person/product/team.',
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
@@ -368,12 +368,32 @@ Does this image accurately match the headline and show the expected subject (not
 
     const verdict = JSON.parse(response.text);
     if (!verdict.match) {
-      console.log(`Rejected candidate image (${verdict.reason})`);
+      console.log(`Rejected candidate visual (${verdict.reason})`);
     }
     return Boolean(verdict.match);
   } catch (err) {
     console.error('Vision verification error:', err.message);
     return false;
+  }
+}
+
+// Extracts a sample frame from a downloaded video and audits it with Gemini Vision so unrelated clips (like baking videos) are never attached
+async function verifyVideoClipMatchesHeadline(videoPath, headline, expectedSubject) {
+  const framePath = './tmp_video_check_frame.jpg';
+  try {
+    if (fs.existsSync(framePath)) fs.unlinkSync(framePath);
+    execFileSync(
+      'ffmpeg',
+      ['-y', '-ss', '00:00:03', '-i', videoPath, '-frames:v', '1', '-q:v', '3', framePath],
+      { stdio: 'ignore', timeout: 15000 }
+    );
+    if (!fs.existsSync(framePath)) return false;
+    const dataUri = `data:image/jpeg;base64,${fs.readFileSync(framePath).toString('base64')}`;
+    return await verifyImageMatchesHeadline(dataUri, headline, expectedSubject);
+  } catch {
+    return false;
+  } finally {
+    if (fs.existsSync(framePath)) fs.unlinkSync(framePath);
   }
 }
 
@@ -433,14 +453,14 @@ async function searchImageViaPlaywright(browser, query, headline) {
   return '';
 }
 
-async function searchAndDownloadVideo(browser, query, tempRawPath = './raw_clip.mp4') {
+async function searchAndDownloadVideo(browser, query, headline, tempRawPath = './raw_clip.mp4') {
   const page = await browser.newPage({
     viewport: { width: 1280, height: 900 },
     userAgent:
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
   });
 
-  let videoPageUrls = [];
+  let videoCandidates = [];
   try {
     const searchUrl = `https://www.bing.com/videos/search?q=${encodeURIComponent(
       query
@@ -448,24 +468,27 @@ async function searchAndDownloadVideo(browser, query, tempRawPath = './raw_clip.
     await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 15000 });
     await page.waitForTimeout(2500);
 
-    videoPageUrls = await page.evaluate(() => {
-      const urls = [];
+    videoCandidates = await page.evaluate(() => {
+      const items = [];
       const cards = document.querySelectorAll('a.mc_vtvc_link, div.dg_u a');
       for (const a of cards) {
+        const title = a.getAttribute('aria-label') || a.innerText || '';
         const href = a.getAttribute('href') || '';
         if (href.startsWith('http')) {
-          urls.push(href);
+          items.push({ url: href, title });
         }
         const vrhm = a.closest('[vrhm]')?.getAttribute('vrhm');
         if (vrhm) {
           try {
             const meta = JSON.parse(vrhm);
-            if (meta.murl && meta.murl.startsWith('http')) urls.push(meta.murl);
+            if (meta.murl && meta.murl.startsWith('http')) {
+              items.push({ url: meta.murl, title: meta.vt || title });
+            }
           } catch {}
         }
-        if (urls.length >= 10) break;
+        if (items.length >= 8) break;
       }
-      return [...new Set(urls)];
+      return items;
     });
   } catch (err) {
     console.error('Video search error:', err.message);
@@ -473,7 +496,19 @@ async function searchAndDownloadVideo(browser, query, tempRawPath = './raw_clip.
     await page.close();
   }
 
-  for (const candidateUrl of videoPageUrls) {
+  const requiredKeywords = query
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((w) => w.length >= 3 && !['news', 'video', 'clip', 'launch', 'official', '2026', '2027'].includes(w));
+
+  for (const candidate of videoCandidates) {
+    // Skip videos whose title doesn't even mention any primary keyword from the subject
+    if (requiredKeywords.length > 0 && candidate.title) {
+      const lowerTitle = candidate.title.toLowerCase();
+      const hasSubjectMatch = requiredKeywords.some((kw) => lowerTitle.includes(kw));
+      if (!hasSubjectMatch) continue;
+    }
+
     try {
       if (fs.existsSync(tempRawPath)) fs.unlinkSync(tempRawPath);
 
@@ -486,13 +521,18 @@ async function searchAndDownloadVideo(browser, query, tempRawPath = './raw_clip.
           '--merge-output-format', 'mp4',
           '--download-sections', '*00:00:02-00:00:16',
           '-o', tempRawPath,
-          candidateUrl,
+          candidate.url,
         ],
         { stdio: 'ignore', timeout: 45000 }
       );
 
       if (fs.existsSync(tempRawPath) && fs.statSync(tempRawPath).size > 150_000) {
-        return tempRawPath;
+        const isVisualMatch = await verifyVideoClipMatchesHeadline(tempRawPath, headline, query);
+        if (isVisualMatch) {
+          console.log(`Vision-verified video clip attached (${query}).`);
+          return tempRawPath;
+        }
+        fs.unlinkSync(tempRawPath);
       }
     } catch {}
   }
@@ -545,7 +585,7 @@ Details: ${snippet}`,
         '5) storyMood: one of ["tragic_somber", "serious_investigative", "dramatic_tense", "tech_futuristic", "hype_celebratory"], ' +
         '6) isSensitiveOrTragic: true if the news involves death, mourning, injury, tragedy, war, or disaster; otherwise false, ' +
         '7) audioSearchQueries: 2 short trending Instagram Reels music search phrases matching storyMood, ' +
-        '8) tagEntities: up to 5 exact real-world names of people (players, coaches, leaders, CEOs), cricket boards/leagues (e.g. "ICC", "BCCI", "IPL", "Team India", "Zimbabwe Cricket"), IPL franchises, or tech companies (e.g. "Samsung India", "Apple", "Google India") directly featured in the story that should be tagged on Instagram, and ' +
+        '8) tagEntities: up to 5 exact real-world names of people (players, coaches, leaders, CEOs), cricket boards/leagues (e.g. "ICC", "BCCI", "IPL", "Team India", "Zimbabwe Cricket"), IPL franchises, or tech companies (e.g. "Samsung India", "Xiaomi India", "Apple", "Google India") directly featured in the story that should be tagged on Instagram, and ' +
         '9) locationQuery: primary country, city, or stadium name related to the story for Instagram location tagging (e.g. "India", "Cape Town", "Mumbai", "Bengaluru"), or "" if none applies.',
       responseMimeType: 'application/json',
       responseSchema: {
@@ -721,7 +761,6 @@ Rules:
     }
   }
 
-  // Fallback keyword scan on headline/summary so governing bodies or brands in the title are never missed
   if (verifiedHandles.length === 0) {
     const textBlob = `${headline} ${summary}`.toLowerCase();
     for (const [kw, handle] of Object.entries(ENTITY_TO_VERIFIED_HANDLE)) {
@@ -982,14 +1021,20 @@ function downloadMoodMatchedMusicTrack(
   return '';
 }
 
-async function extractTransparentReelOverlay(browser, outPngPath = './tmp_reel_overlay.png') {
+// Renders a crisp transparent 1080x1920 PNG overlay via Playwright with the exact card styling, gradient fade, logo, and safe Reels UI margins
+async function renderTransparentReelGraphicsPng(
+  browser,
+  { cardHeadline, cardSummary },
+  outPngPath = './tmp_reel_overlay.png'
+) {
   const templatePath = findReelTemplateFile();
   const mime = templatePath.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
   const rawTemplateBase64 = `data:${mime};base64,${fs.readFileSync(templatePath).toString('base64')}`;
 
   const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
   try {
-    const cleanedDataUrl = await page.evaluate(async (src) => {
+    // Extract only the red top-left logo and the bottom website bar, shifting the bottom bar up above Instagram's Reels caption zone
+    const logoAndFooterDataUrl = await page.evaluate(async (src) => {
       return new Promise((resolve) => {
         const img = new Image();
         img.onload = () => {
@@ -1006,7 +1051,7 @@ async function extractTransparentReelOverlay(browser, outPngPath = './tmp_reel_o
               const i = (y * 1080 + x) * 4;
               const r = d[i], g = d[i + 1], b = d[i + 2];
               const isRedLogo = y < 340 && x < 340 && r > 130 && g < 100 && b < 100;
-              const isBottomLinks = y > 1640;
+              const isBottomLinks = y >= 1700 && y <= 1810;
 
               if (!isRedLogo && !isBottomLinks) {
                 d[i + 3] = 0;
@@ -1014,14 +1059,119 @@ async function extractTransparentReelOverlay(browser, outPngPath = './tmp_reel_o
             }
           }
           ctx.putImageData(frame, 0, 0);
-          resolve(canvas.toDataURL('image/png'));
+
+          // Reposition the website strip up by 190px so it never overlaps Instagram's bottom Reels caption
+          const outCanvas = document.createElement('canvas');
+          outCanvas.width = 1080;
+          outCanvas.height = 1920;
+          const outCtx = outCanvas.getContext('2d');
+          outCtx.drawImage(canvas, 0, 0, 1080, 400, 0, 0, 1080, 400);
+          outCtx.drawImage(canvas, 0, 1690, 1080, 140, 0, 1495, 1080, 140);
+          resolve(outCanvas.toDataURL('image/png'));
         };
         img.src = src;
       });
     }, rawTemplateBase64);
 
-    const base64 = cleanedDataUrl.replace(/^data:image\/png;base64,/, '');
-    fs.writeFileSync(outPngPath, Buffer.from(base64, 'base64'));
+    const html = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Arial, sans-serif; }
+        html, body {
+          width: 1080px;
+          height: 1920px;
+          position: relative;
+          background: transparent;
+          color: #ffffff;
+          overflow: hidden;
+        }
+        .dynamic-gradient {
+          position: absolute;
+          inset: 0;
+          z-index: 1;
+        }
+        .template-elements {
+          position: absolute;
+          inset: 0;
+          width: 1080px;
+          height: 1920px;
+          z-index: 2;
+          pointer-events: none;
+        }
+        /* Positioned safely above the website strip (y=1495) and left of IG right-side action buttons */
+        .content-box {
+          position: absolute;
+          bottom: 435px;
+          left: 52px;
+          right: 135px;
+          text-align: center;
+          z-index: 3;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+        }
+        .headline {
+          font-size: 50px;
+          font-weight: 900;
+          line-height: 1.14;
+          color: #e21b1b;
+          text-transform: uppercase;
+          margin-bottom: 16px;
+          text-shadow: 0 3px 18px rgba(0, 0, 0, 0.98);
+        }
+        .summary {
+          font-size: 28px;
+          font-weight: 600;
+          line-height: 1.38;
+          color: #ffffff;
+          max-width: 880px;
+          text-shadow: 0 2px 12px rgba(0, 0, 0, 0.95);
+        }
+      </style>
+    </head>
+    <body>
+      <div class="dynamic-gradient" id="grad"></div>
+      <img class="template-elements" src="${logoAndFooterDataUrl}" />
+      <div class="content-box" id="contentBox">
+        <div class="headline" id="headlineText"></div>
+        <div class="summary" id="summaryText"></div>
+      </div>
+    </body>
+    </html>`;
+
+    await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 15000 });
+
+    await page.evaluate(
+      ({ headline, summary }) => {
+        document.getElementById('headlineText').textContent = headline;
+        document.getElementById('summaryText').textContent = summary;
+
+        const box = document.getElementById('contentBox');
+        const grad = document.getElementById('grad');
+        const rect = box.getBoundingClientRect();
+        const textTopPercent = (rect.top / 1920) * 100;
+
+        const fadeStart = Math.max(42, textTopPercent - 12).toFixed(1);
+        const fadeMid = Math.max(48, textTopPercent - 4).toFixed(1);
+        const solidBlack = Math.max(54, textTopPercent + 2).toFixed(1);
+
+        grad.style.background = `linear-gradient(
+          180deg,
+          rgba(0, 0, 0, 0.14) 0%,
+          rgba(0, 0, 0, 0) 22%,
+          rgba(0, 0, 0, 0) ${fadeStart}%,
+          rgba(0, 0, 0, 0.78) ${fadeMid}%,
+          rgba(0, 0, 0, 0.96) ${solidBlack}%,
+          rgba(0, 0, 0, 1) 100%
+        )`;
+      },
+      { headline: cardHeadline, summary: cardSummary }
+    );
+
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: outPngPath, type: 'png', omitBackground: true });
     return outPngPath;
   } finally {
     await page.close();
@@ -1179,30 +1329,6 @@ async function renderNewsCard(browser, { cardHeadline, cardSummary, articleImage
   }
 }
 
-function wrapTextLines(text, maxCharsPerLine) {
-  const words = text.trim().split(/\s+/);
-  const lines = [];
-  let current = '';
-  for (const word of words) {
-    if ((current + ' ' + word).trim().length <= maxCharsPerLine) {
-      current = (current + ' ' + word).trim();
-    } else {
-      if (current) lines.push(current);
-      current = word;
-    }
-  }
-  if (current) lines.push(current);
-  return lines;
-}
-
-function escapeDrawtext(str) {
-  return str
-    .replace(/\\/g, '\\\\')
-    .replace(/:/g, '\\:')
-    .replace(/'/g, "\\'")
-    .replace(/%/g, '\\%');
-}
-
 async function renderNewsReel(
   browser,
   {
@@ -1218,38 +1344,17 @@ async function renderNewsReel(
   },
   outputPath
 ) {
-  const cleanOverlayPng = await extractTransparentReelOverlay(browser);
+  const overlayPng = await renderTransparentReelGraphicsPng(browser, {
+    cardHeadline,
+    cardSummary,
+  });
   let downloadedAudioPath = '';
 
   try {
-    const headlineLines = wrapTextLines(cardHeadline.toUpperCase(), 21).slice(0, 3);
-    const summaryLines = wrapTextLines(cardSummary, 35);
-
-    const headlineStartY = 1130;
-    const lineHeightHead = 62;
-    const summaryStartY = headlineStartY + headlineLines.length * lineHeightHead + 22;
-    const lineHeightSum = 40;
-
-    const drawtextFilters = [];
-    headlineLines.forEach((line, idx) => {
-      const y = headlineStartY + idx * lineHeightHead;
-      drawtextFilters.push(
-        `drawtext=text='${escapeDrawtext(line)}':fontcolor=0xe21b1b:fontsize=52:x=(w-110-text_w)/2:y=${y}:shadowcolor=black@0.95:shadowx=3:shadowy=3`
-      );
-    });
-    summaryLines.forEach((line, idx) => {
-      const y = summaryStartY + idx * lineHeightSum;
-      drawtextFilters.push(
-        `drawtext=text='${escapeDrawtext(line)}':fontcolor=white:fontsize=31:x=(w-110-text_w)/2:y=${y}:shadowcolor=black@0.9:shadowx=2:shadowy=2`
-      );
-    });
-
     const videoFilter = [
       `[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1[bg]`,
-      `[bg]drawbox=x=0:y=1020:w=1080:h=900:color=black@0.76:t=fill[scrim]`,
       `[1:v]scale=1080:1920[tpl]`,
-      `[scrim][tpl]overlay=0:0[with_tpl]`,
-      `[with_tpl]${drawtextFilters.join(',')}[outv]`,
+      `[bg][tpl]overlay=0:0[outv]`,
     ].join(';');
 
     let effectiveMusicPath = localMusicPath && fs.existsSync(localMusicPath) ? localMusicPath : '';
@@ -1271,7 +1376,7 @@ async function renderNewsReel(
       throw new Error('Could not attach trending or mood-matched audio to animated photo Reel; skipping silent upload.');
     }
 
-    const ffmpegArgs = ['-y', '-i', rawVideoPath, '-i', cleanOverlayPng];
+    const ffmpegArgs = ['-y', '-i', rawVideoPath, '-i', overlayPng];
 
     if (!useNativeIgAudio && effectiveMusicPath) {
       ffmpegArgs.push('-stream_loop', '-1', '-i', effectiveMusicPath);
@@ -1299,7 +1404,7 @@ async function renderNewsReel(
 
     execFileSync('ffmpeg', ffmpegArgs, { stdio: 'inherit', timeout: 60000 });
   } finally {
-    if (fs.existsSync(cleanOverlayPng)) fs.unlinkSync(cleanOverlayPng);
+    if (fs.existsSync(overlayPng)) fs.unlinkSync(overlayPng);
     if (downloadedAudioPath && fs.existsSync(downloadedAudioPath)) fs.unlinkSync(downloadedAudioPath);
   }
 }
@@ -1574,9 +1679,9 @@ async function checkAndPostNews() {
           let mediaId = '';
           if (postMode === 'reel') {
             let isFromStaticImage = false;
-            let rawVideoPath = await searchAndDownloadVideo(browser, copy.imageKeyword);
+            let rawVideoPath = await searchAndDownloadVideo(browser, copy.imageKeyword, copy.cardHeadline);
             if (!rawVideoPath) {
-              console.log(`No video clip found for "${copy.imageKeyword}" — falling back to animated photo.`);
+              console.log(`No vision-verified video clip for "${copy.imageKeyword}" — falling back to animated photo.`);
               const fallbackImg = await searchImageViaPlaywright(browser, copy.imageKeyword, copy.cardHeadline);
               if (fallbackImg) {
                 rawVideoPath = buildMotionClipFromImage(fallbackImg);
