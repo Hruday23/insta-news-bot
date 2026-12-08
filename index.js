@@ -22,6 +22,7 @@ const parser = new Parser({
 
 const ai = new GoogleGenAI({ apiKey: (process.env.GEMINI_API_KEY || '').trim() });
 const GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'];
+const exhaustedDailyModels = new Set();
 
 cloudinary.config({
   cloud_name: (process.env.CLOUDINARY_CLOUD_NAME || '').trim(),
@@ -65,6 +66,23 @@ const ALL_IPL_TEAM_HANDLES = [
   'lucknowsupergiants',
 ];
 
+const CRICKET_ONLY_HANDLES = new Set([
+  ...ALL_IPL_TEAM_HANDLES,
+  'icc',
+  'indiancricketteam',
+  'zimbabwecricket',
+  'englandcricket',
+  'cricketcomau',
+  'blackcapsnz',
+  'proteasmen',
+  'therealpcb',
+  'officialslc',
+  'bcbtigercricket',
+  'windiescricket',
+  'afghanistancricketboard',
+]);
+
+// Only explicit organization/person names—never bare country names like "india"
 const ENTITY_TO_VERIFIED_HANDLE = {
   icc: 'icc',
   'international cricket council': 'icc',
@@ -73,29 +91,18 @@ const ENTITY_TO_VERIFIED_HANDLE = {
   'tata ipl': 'iplt20',
   'team india': 'indiancricketteam',
   'indian cricket team': 'indiancricketteam',
-  india: 'indiancricketteam',
   'zimbabwe cricket': 'zimbabwecricket',
-  zimbabwe: 'zimbabwecricket',
   'england cricket': 'englandcricket',
-  england: 'englandcricket',
   'cricket australia': 'cricketcomau',
-  australia: 'cricketcomau',
   'new zealand cricket': 'blackcapsnz',
   blackcaps: 'blackcapsnz',
-  'new zealand': 'blackcapsnz',
   'south africa cricket': 'proteasmen',
   proteas: 'proteasmen',
-  'south africa': 'proteasmen',
   'pakistan cricket': 'therealpcb',
-  pakistan: 'therealpcb',
   'sri lanka cricket': 'officialslc',
-  'sri lanka': 'officialslc',
   'bangladesh cricket': 'bcbtigercricket',
-  bangladesh: 'bcbtigercricket',
   'west indies cricket': 'windiescricket',
-  'west indies': 'windiescricket',
   'afghanistan cricket': 'afghanistancricketboard',
-  afghanistan: 'afghanistancricketboard',
   apple: 'apple',
   samsung: 'samsung',
   'samsung india': 'samsungindia',
@@ -114,6 +121,10 @@ const ENTITY_TO_VERIFIED_HANDLE = {
   microsoft: 'microsoft',
   meta: 'meta',
   isro: 'isro',
+  who: 'who',
+  'world health organization': 'who',
+  icmr: 'icmrdelhi',
+  'ministry of health': 'mohfwindia',
   'narendra modi': 'narendramodi',
   'pm modi': 'narendramodi',
   pmo: 'pmoindia',
@@ -171,40 +182,66 @@ const FEEDS_BY_NICHE = {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+class DailyQuotaExhaustedError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'DailyQuotaExhaustedError';
+  }
+}
+
 async function generateGeminiContentWithFallback(params) {
   let lastErr;
-  for (let attempt = 0; attempt < GEMINI_MODELS.length * 2; attempt++) {
-    const model = GEMINI_MODELS[attempt % GEMINI_MODELS.length];
+  const availableModels = GEMINI_MODELS.filter((m) => !exhaustedDailyModels.has(m));
+  if (availableModels.length === 0) {
+    throw new DailyQuotaExhaustedError('All Gemini models have exhausted their daily free-tier quota.');
+  }
+
+  for (let i = 0; i < availableModels.length; i++) {
+    const model = availableModels[i];
     try {
       return await ai.models.generateContent({ ...params, model });
     } catch (err) {
       lastErr = err;
       const msg = String(err.message || '');
+
+      // Detect daily quota exhaustion immediately instead of sleeping in long retry loops
+      if (msg.includes('GenerateRequestsPerDay') || msg.includes('free_tier_requests')) {
+        exhaustedDailyModels.add(model);
+        console.warn(`Gemini (${model}) daily free-tier quota reached; switching model immediately.`);
+        continue;
+      }
+
       if (msg.includes('503') || msg.includes('429') || msg.includes('UNAVAILABLE')) {
-        const waitMs = (attempt + 1) * 3000;
-        console.warn(`Gemini (${model}) busy (503/429); retrying on next model in ${waitMs / 1000}s...`);
-        await sleep(waitMs);
+        console.warn(`Gemini (${model}) rate-limited (503/429); trying next model in 2s...`);
+        await sleep(2000);
         continue;
       }
+
       if (msg.includes('404') || msg.includes('NOT_FOUND')) {
-        console.warn(`Model ${model} unavailable (404); switching to next Gemini model...`);
+        exhaustedDailyModels.add(model);
+        console.warn(`Model ${model} unavailable (404); skipping.`);
         continue;
       }
+
       throw err;
     }
+  }
+
+  if (exhaustedDailyModels.size >= GEMINI_MODELS.length) {
+    throw new DailyQuotaExhaustedError('All Gemini models have exhausted their daily free-tier quota.');
   }
   throw lastErr;
 }
 
-async function fetchFeedWithRetry(url, maxRetries = 3) {
+async function fetchFeedWithRetry(url, maxRetries = 2) {
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     try {
       return await parser.parseURL(url);
     } catch (err) {
       const isRateLimit = String(err.message || '').includes('429');
       if (attempt < maxRetries && isRateLimit) {
-        const waitMs = attempt * 6000 + Math.floor(Math.random() * 2500);
-        console.warn(`RSS 429 rate-limited (attempt ${attempt}/${maxRetries}); waiting ${Math.round(waitMs / 1000)}s...`);
+        const waitMs = 4000 + Math.floor(Math.random() * 1500);
+        console.warn(`RSS 429 rate-limited; waiting ${Math.round(waitMs / 1000)}s...`);
         await sleep(waitMs);
         continue;
       }
@@ -372,12 +409,12 @@ Does this image/video frame accurately match the headline and show the expected 
     }
     return Boolean(verdict.match);
   } catch (err) {
+    if (err instanceof DailyQuotaExhaustedError) throw err;
     console.error('Vision verification error:', err.message);
     return false;
   }
 }
 
-// Extracts a sample frame from a downloaded video and audits it with Gemini Vision so unrelated clips (like baking videos) are never attached
 async function verifyVideoClipMatchesHeadline(videoPath, headline, expectedSubject) {
   const framePath = './tmp_video_check_frame.jpg';
   try {
@@ -390,7 +427,8 @@ async function verifyVideoClipMatchesHeadline(videoPath, headline, expectedSubje
     if (!fs.existsSync(framePath)) return false;
     const dataUri = `data:image/jpeg;base64,${fs.readFileSync(framePath).toString('base64')}`;
     return await verifyImageMatchesHeadline(dataUri, headline, expectedSubject);
-  } catch {
+  } catch (err) {
+    if (err instanceof DailyQuotaExhaustedError) throw err;
     return false;
   } finally {
     if (fs.existsSync(framePath)) fs.unlinkSync(framePath);
@@ -409,7 +447,7 @@ async function searchImageViaPlaywright(browser, query, headline) {
       query
     )}&qft=+filterui:imagesize-wallpaper&form=IRFLTR`;
     await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 15000 });
-    await page.waitForTimeout(2500);
+    await page.waitForTimeout(2000);
 
     const candidateUrls = await page.evaluate(() => {
       const results = [];
@@ -421,14 +459,16 @@ async function searchImageViaPlaywright(browser, query, headline) {
             results.push(meta.murl);
           }
         } catch {}
-        if (results.length >= 12) break;
+        if (results.length >= 6) break;
       }
       return results;
     });
 
+    let visionChecks = 0;
     for (const imgUrl of candidateUrls) {
+      if (visionChecks >= 3) break;
       try {
-        const response = await page.request.get(imgUrl, { timeout: 7000 });
+        const response = await page.request.get(imgUrl, { timeout: 6000 });
         if (!response.ok()) continue;
         const contentType = response.headers()['content-type'] || '';
         if (!contentType.startsWith('image/')) continue;
@@ -439,12 +479,16 @@ async function searchImageViaPlaywright(browser, query, headline) {
         const dataUri = `data:${contentType.split(';')[0]};base64,${buffer.toString('base64')}`;
         if (!(await isValidDecodedImage(page, dataUri))) continue;
 
+        visionChecks++;
         if (await verifyImageMatchesHeadline(dataUri, headline, query)) {
           return dataUri;
         }
-      } catch {}
+      } catch (err) {
+        if (err instanceof DailyQuotaExhaustedError) throw err;
+      }
     }
   } catch (err) {
+    if (err instanceof DailyQuotaExhaustedError) throw err;
     console.error('Image search error:', err.message);
   } finally {
     await page.close();
@@ -466,7 +510,7 @@ async function searchAndDownloadVideo(browser, query, headline, tempRawPath = '.
       query
     )}&qft=+filterui:duration-short&form=VRFLTR`;
     await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 15000 });
-    await page.waitForTimeout(2500);
+    await page.waitForTimeout(2000);
 
     videoCandidates = await page.evaluate(() => {
       const items = [];
@@ -486,7 +530,7 @@ async function searchAndDownloadVideo(browser, query, headline, tempRawPath = '.
             }
           } catch {}
         }
-        if (items.length >= 8) break;
+        if (items.length >= 5) break;
       }
       return items;
     });
@@ -502,7 +546,6 @@ async function searchAndDownloadVideo(browser, query, headline, tempRawPath = '.
     .filter((w) => w.length >= 3 && !['news', 'video', 'clip', 'launch', 'official', '2026', '2027'].includes(w));
 
   for (const candidate of videoCandidates) {
-    // Skip videos whose title doesn't even mention any primary keyword from the subject
     if (requiredKeywords.length > 0 && candidate.title) {
       const lowerTitle = candidate.title.toLowerCase();
       const hasSubjectMatch = requiredKeywords.some((kw) => lowerTitle.includes(kw));
@@ -523,7 +566,7 @@ async function searchAndDownloadVideo(browser, query, headline, tempRawPath = '.
           '-o', tempRawPath,
           candidate.url,
         ],
-        { stdio: 'ignore', timeout: 45000 }
+        { stdio: 'ignore', timeout: 35000 }
       );
 
       if (fs.existsSync(tempRawPath) && fs.statSync(tempRawPath).size > 150_000) {
@@ -534,7 +577,9 @@ async function searchAndDownloadVideo(browser, query, headline, tempRawPath = '.
         }
         fs.unlinkSync(tempRawPath);
       }
-    } catch {}
+    } catch (err) {
+      if (err instanceof DailyQuotaExhaustedError) throw err;
+    }
   }
 
   return '';
@@ -585,7 +630,7 @@ Details: ${snippet}`,
         '5) storyMood: one of ["tragic_somber", "serious_investigative", "dramatic_tense", "tech_futuristic", "hype_celebratory"], ' +
         '6) isSensitiveOrTragic: true if the news involves death, mourning, injury, tragedy, war, or disaster; otherwise false, ' +
         '7) audioSearchQueries: 2 short trending Instagram Reels music search phrases matching storyMood, ' +
-        '8) tagEntities: up to 5 exact real-world names of people (players, coaches, leaders, CEOs), cricket boards/leagues (e.g. "ICC", "BCCI", "IPL", "Team India", "Zimbabwe Cricket"), IPL franchises, or tech companies (e.g. "Samsung India", "Xiaomi India", "Apple", "Google India") directly featured in the story that should be tagged on Instagram, and ' +
+        '8) tagEntities: up to 4 exact real-world names of specific people, cricket boards/leagues (ONLY for cricket news), or companies/health agencies (e.g. "WHO", "ICMR", "Samsung India") directly featured in the story. Return [] if no specific organization or public figure should be tagged—never output bare country names like "India", and ' +
         '9) locationQuery: primary country, city, or stadium name related to the story for Instagram location tagging (e.g. "India", "Cape Town", "Mumbai", "Bengaluru"), or "" if none applies.',
       responseMimeType: 'application/json',
       responseSchema: {
@@ -648,7 +693,7 @@ async function searchInstagramHandleViaWeb(browser, entityName, contextHint = ''
       waitUntil: 'domcontentloaded',
       timeout: 12000,
     });
-    await page.waitForTimeout(1500);
+    await page.waitForTimeout(1200);
 
     const results = await page.evaluate(() => {
       return Array.from(document.querySelectorAll('li.b_algo'))
@@ -660,11 +705,21 @@ async function searchInstagramHandleViaWeb(browser, entityName, contextHint = ''
         }));
     });
 
+    const entityTokens = entityName
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((t) => t.length >= 3);
+
     for (const r of results) {
       const m = r.url.match(/instagram\.com\/([a-zA-Z0-9._]{1,30})\/?(?:$|\?)/i);
       if (!m) continue;
       const slug = m[1].toLowerCase();
       if (['p', 'reel', 'reels', 'explore', 'stories', 'tv', 'accounts'].includes(slug)) continue;
+
+      const combinedMeta = `${r.title} ${r.snippet}`.toLowerCase();
+      if (entityTokens.length > 0 && !entityTokens.some((tok) => combinedMeta.includes(tok))) {
+        continue;
+      }
       return slug;
     }
     return '';
@@ -681,8 +736,12 @@ async function resolveVerifiedHandlesViaGoogleSearch(
 ) {
   const entities = (tagEntities || [])
     .map((e) => String(e || '').trim())
-    .filter(Boolean)
-    .slice(0, 5);
+    .filter((e) => e && e.toLowerCase() !== 'india')
+    .slice(0, 4);
+
+  const isCricketStory =
+    nicheKey === 'cricket' ||
+    /\b(cricket|icc|bcci|ipl|test match|odi|t20|wtc|wicket|batsman|bowler)\b/i.test(`${headline} ${summary}`);
 
   console.log(`Resolving official IG handles for: ${JSON.stringify(entities)}`);
 
@@ -693,6 +752,10 @@ async function resolveVerifiedHandlesViaGoogleSearch(
     const key = entity.toLowerCase();
     if (ENTITY_TO_VERIFIED_HANDLE[key]) {
       const handle = ENTITY_TO_VERIFIED_HANDLE[key];
+      if (CRICKET_ONLY_HANDLES.has(handle) && !isCricketStory) {
+        console.log(`Skipping cricket handle @${handle} on non-cricket story.`);
+        continue;
+      }
       if (!verifiedHandles.includes(handle)) {
         console.log(`Directory-verified IG handle: @${handle} (${entity})`);
         verifiedHandles.push(handle);
@@ -710,9 +773,10 @@ Entities to tag: ${JSON.stringify(unresolvedEntities)}
 
 Use Google Search to find the exact official Instagram username (@handle) for each entity above by checking site:instagram.com results.
 Rules:
-1. Only include accounts confirmed via Google Search results (instagram.com/<username>) to be the real, official account of that person, cricket board, sports team, or brand.
-2. Reject fan pages, meme accounts, or unverified lookalikes.
-3. Return ONLY a JSON object in this exact format (no markdown fences):
+1. Only include accounts confirmed via Google Search results (instagram.com/<username>) to be the real, official account of that exact person, sports board/team, or organization.
+2. NEVER tag unrelated sports teams (like indiancricketteam) on health, viral, or tech stories. If no official handle applies, return {"verified":[]}.
+3. Reject fan pages, meme accounts, or unverified lookalikes.
+4. Return ONLY a JSON object in this exact format:
 {"verified":[{"entity":"Entity Name","username":"exact_handle","reason":"why this is confirmed official"}]}`;
 
       const response = await generateGeminiContentWithFallback({
@@ -731,18 +795,20 @@ Rules:
             .replace(/^@+/, '')
             .trim()
             .toLowerCase();
+          if (CRICKET_ONLY_HANDLES.has(clean) && !isCricketStory) continue;
           if (
             clean &&
             /^[a-z0-9._]{1,30}$/.test(clean) &&
             !['p', 'reel', 'reels', 'explore', 'stories', 'instagram'].includes(clean) &&
             !verifiedHandles.includes(clean)
           ) {
-            console.log(`Google-verified IG handle: @${clean} (${item.entity} â€” ${item.reason})`);
+            console.log(`Google-verified IG handle: @${clean} (${item.entity} — ${item.reason})`);
             verifiedHandles.push(clean);
           }
         }
       }
     } catch (err) {
+      if (err instanceof DailyQuotaExhaustedError) throw err;
       console.warn('Google Search handle lookup fallback triggered:', err.message);
     }
 
@@ -753,26 +819,11 @@ Rules:
         );
         if (alreadyFound) continue;
         const slug = await searchInstagramHandleViaWeb(browser, entity, headline);
-        if (slug && !verifiedHandles.includes(slug)) {
+        if (slug && (!CRICKET_ONLY_HANDLES.has(slug) || isCricketStory) && !verifiedHandles.includes(slug)) {
           console.log(`Web-search verified IG handle: @${slug} (${entity})`);
           verifiedHandles.push(slug);
         }
       }
-    }
-  }
-
-  if (verifiedHandles.length === 0) {
-    const textBlob = `${headline} ${summary}`.toLowerCase();
-    for (const [kw, handle] of Object.entries(ENTITY_TO_VERIFIED_HANDLE)) {
-      if (kw.length >= 3 && new RegExp(`\\b${kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(textBlob)) {
-        if (!verifiedHandles.includes(handle)) {
-          console.log(`Keyword-matched verified IG handle: @${handle} (${kw})`);
-          verifiedHandles.push(handle);
-        }
-      }
-    }
-    if (verifiedHandles.length === 0 && nicheKey === 'cricket') {
-      verifiedHandles.push('icc');
     }
   }
 
@@ -830,7 +881,7 @@ async function discoverLiveTrendingAudioQuery(browser, { headline, storyMood, is
       waitUntil: 'domcontentloaded',
       timeout: 12000,
     });
-    await page.waitForTimeout(1500);
+    await page.waitForTimeout(1200);
 
     const snippets = await page.evaluate(() => {
       return Array.from(document.querySelectorAll('li.b_algo'))
@@ -848,7 +899,7 @@ Live Search Results for Trending Reels Audio:
 ${snippets}
 
 Return a single clean YouTube audio search query for a currently trending Reels song/instrumental that matches the mood of this story.
-CRITICAL: If isSensitiveOrTragic is true, pick an emotional/somber piano or violin instrumentalâ€”NEVER upbeat or party music.`,
+CRITICAL: If isSensitiveOrTragic is true, pick an emotional/somber piano or violin instrumental—NEVER upbeat or party music.`,
       config: {
         systemInstruction:
           'Return JSON with youtubeSearchQuery (string, e.g. "interstellar piano theme trending reels audio" or "trending viral reels bgm instrumental").',
@@ -865,7 +916,8 @@ CRITICAL: If isSensitiveOrTragic is true, pick an emotional/somber piano or viol
 
     const parsed = JSON.parse(pickRes.text);
     return (parsed.youtubeSearchQuery || '').trim();
-  } catch {
+  } catch (err) {
+    if (err instanceof DailyQuotaExhaustedError) throw err;
     return '';
   } finally {
     await page.close();
@@ -927,7 +979,7 @@ Candidate Instagram Audio Tracks:
 ${JSON.stringify(candidateTracks, null, 2)}
 
 Pick the single best audio_id that maximizes Reel reach while strictly matching the emotional tone.
-CRITICAL RULE: If isSensitiveOrTragic is true (death, accident, mourning, disaster), REJECT all happy, party, dance, pop, meme, or hype tracks. Only select a somber, sad, emotional, or calm ambient instrumental trackâ€”or return selectedAudioId: "" if none are appropriate.`;
+CRITICAL RULE: If isSensitiveOrTragic is true (death, accident, mourning, disaster), REJECT all happy, party, dance, pop, meme, or hype tracks. Only select a somber, sad, emotional, or calm ambient instrumental track—or return selectedAudioId: "" if none are appropriate.`;
 
   try {
     const response = await generateGeminiContentWithFallback({
@@ -957,7 +1009,8 @@ CRITICAL RULE: If isSensitiveOrTragic is true (death, accident, mourning, disast
       `Selected IG Audio (trending=${chosen.is_trending_pool}): "${chosen.title}" by ${chosen.artist || 'Unknown'}`
     );
     return chosen;
-  } catch {
+  } catch (err) {
+    if (err instanceof DailyQuotaExhaustedError) throw err;
     return null;
   }
 }
@@ -1007,7 +1060,7 @@ function downloadMoodMatchedMusicTrack(
           '-o', outAudioPath,
           `ytsearch3:${query}`,
         ],
-        { stdio: 'ignore', timeout: 40000 }
+        { stdio: 'ignore', timeout: 35000 }
       );
       if (fs.existsSync(outAudioPath) && fs.statSync(outAudioPath).size > 20_000) {
         console.log(`Attached trending/mood music track (${storyMood}): "${query}"`);
@@ -1021,10 +1074,6 @@ function downloadMoodMatchedMusicTrack(
   return '';
 }
 
-// Renders a crisp transparent 1080x1920 PNG overlay via Playwright:
-// - Compact bottom gradient (keeps top 62%+ of the video completely clear)
-// - Centered text with no awkward left gap and full unclipped headline
-// - Website links placed cleanly ABOVE Instagram's handle & description zone
 async function renderTransparentReelGraphicsPng(
   browser,
   { cardHeadline, cardSummary },
@@ -1053,7 +1102,6 @@ async function renderTransparentReelGraphicsPng(
               const i = (y * 1080 + x) * 4;
               const r = d[i], g = d[i + 1], b = d[i + 2];
               const isRedLogo = y < 340 && x < 340 && r > 130 && g < 100 && b < 100;
-              // Extract the white website links strip from the bottom of ReelTemplate.png (white text/icons only)
               const isFooterPixels = y >= 1660 && y <= 1830 && r > 170 && g > 170 && b > 170;
 
               if (!isRedLogo && !isFooterPixels) {
@@ -1063,7 +1111,6 @@ async function renderTransparentReelGraphicsPng(
           }
           ctx.putImageData(frame, 0, 0);
 
-          // Place red logo at top-left and shift website strip up to y=1455 (above IG handle & caption)
           const outCanvas = document.createElement('canvas');
           outCanvas.width = 1080;
           outCanvas.height = 1920;
@@ -1103,7 +1150,6 @@ async function renderTransparentReelGraphicsPng(
           z-index: 2;
           pointer-events: none;
         }
-        /* Balanced margins: clears right-side IG icons without creating a wide left gap, sits cleanly above website strip (y=1470) */
         .content-box {
           position: absolute;
           bottom: 455px;
@@ -1156,7 +1202,6 @@ async function renderTransparentReelGraphicsPng(
         const rect = box.getBoundingClientRect();
         const textTopPercent = (rect.top / 1920) * 100;
 
-        // Compact gradient: starts only ~7% above the headline so the video stays wide open
         const fadeStart = Math.max(54, textTopPercent - 7).toFixed(1);
         const fadeMid = Math.max(58, textTopPercent - 2).toFixed(1);
         const solidBlack = Math.max(62, textTopPercent + 3).toFixed(1);
@@ -1626,7 +1671,7 @@ async function checkAndPostNews() {
   try {
     for (let fIdx = 0; fIdx < orderedFeeds.length; fIdx++) {
       const feedSource = orderedFeeds[fIdx];
-      if (fIdx > 0) await sleep(3000);
+      if (fIdx > 0) await sleep(2000);
 
       console.log(`[${new Date().toLocaleTimeString()}] Checking ${feedSource.niche} feed (${postMode})...`);
 
@@ -1639,7 +1684,7 @@ async function checkAndPostNews() {
       }
       if (!feed || !Array.isArray(feed.items)) continue;
 
-      const latestItems = feed.items.slice(0, 20);
+      const latestItems = feed.items.slice(0, 12);
 
       for (const item of latestItems) {
         if (!item.link || state.links.includes(item.link)) continue;
@@ -1668,7 +1713,7 @@ async function checkAndPostNews() {
           });
           if (isIplStory(item.title, item.contentSnippet, feedSource.niche)) {
             verifiedHandles = [...new Set([...ALL_IPL_TEAM_HANDLES, ...verifiedHandles])];
-            console.log('IPL story detected â€” tagging @iplt20, @bcci, and all 10 IPL franchises.');
+            console.log('IPL story detected — tagging @iplt20, @bcci, and all 10 IPL franchises.');
           }
 
           const locationId = await resolveInstagramLocationId(copy.locationQuery);
@@ -1676,7 +1721,7 @@ async function checkAndPostNews() {
           if (verifiedHandles.length > 0) {
             console.log(`Verified IG tags/mentions: ${verifiedHandles.map((h) => '@' + h).join(', ')}`);
           } else {
-            console.log('No verified IG handles attached for this story.');
+            console.log('No specific IG handles required for this story.');
           }
 
           let mediaId = '';
@@ -1684,7 +1729,7 @@ async function checkAndPostNews() {
             let isFromStaticImage = false;
             let rawVideoPath = await searchAndDownloadVideo(browser, copy.imageKeyword, copy.cardHeadline);
             if (!rawVideoPath) {
-              console.log(`No vision-verified video clip for "${copy.imageKeyword}" â€” falling back to animated photo.`);
+              console.log(`No vision-verified video clip for "${copy.imageKeyword}" — falling back to animated photo.`);
               const fallbackImg = await searchImageViaPlaywright(browser, copy.imageKeyword, copy.cardHeadline);
               if (fallbackImg) {
                 rawVideoPath = buildMotionClipFromImage(fallbackImg);
@@ -1692,7 +1737,7 @@ async function checkAndPostNews() {
               }
             }
             if (!rawVideoPath) {
-              console.log(`No usable video or verified photo for "${copy.imageKeyword}" â€” skipping.`);
+              console.log(`No usable video or verified photo for "${copy.imageKeyword}" — skipping.`);
               continue;
             }
 
@@ -1777,7 +1822,7 @@ async function checkAndPostNews() {
             );
 
             if (!articleImageBase64) {
-              console.log(`No vision-verified photo for "${copy.imageKeyword}" â€” skipping.`);
+              console.log(`No vision-verified photo for "${copy.imageKeyword}" — skipping.`);
               continue;
             }
             console.log(`Vision-verified photo attached (${copy.imageKeyword}).`);
@@ -1806,6 +1851,10 @@ async function checkAndPostNews() {
           postedThisRun = true;
           break;
         } catch (err) {
+          if (err instanceof DailyQuotaExhaustedError) {
+            console.warn(`Stopping [${activeNiche}] (${postMode}) immediately: ${err.message}`);
+            return;
+          }
           console.error('Error processing item:', err.message);
         }
       }
