@@ -1,20 +1,27 @@
-name: Simultaneous Viral, Cricket & Tech Auto-Poster
+name: Insta News Bot (Posts & Reels)
 
 on:
   schedule:
-    - cron: '17 */2 * * *'
+    # Runs every 2 hours
+    - cron: '0 */2 * * *'
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Run mode (both, post, or reel)'
+        required: false
+        default: 'both'
+      niche:
+        description: 'Niche (all, tech, cricket, viral)'
+        required: false
+        default: 'all'
 
 permissions:
   contents: write
 
 jobs:
-  publish-niche:
+  publish-news:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        niche: [viral, cricket, tech]
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -25,12 +32,24 @@ jobs:
           node-version: '20'
           cache: 'npm'
 
-      - name: Install dependencies and Playwright Chromium
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install system dependencies (ffmpeg & yt-dlp)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          pip install -U yt-dlp
+
+      - name: Install Node dependencies & Playwright Chromium
         run: |
           npm ci
           npx playwright install --with-deps chromium
 
-      - name: Run ${{ matrix.niche }} bot
+      - name: Publish Static Image Posts
+        if: ${{ github.event.inputs.mode != 'reel' }}
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
@@ -38,16 +57,32 @@ jobs:
           CLOUDINARY_API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
-        run: node index.js --niche=${{ matrix.niche }}
+        run: |
+          NICHE="${{ github.event.inputs.niche || 'all' }}"
+          if [ "$NICHE" = "all" ] || [ "$NICHE" = "cricket" ]; then npm run post:cricket; fi
+          if [ "$NICHE" = "all" ] || [ "$NICHE" = "tech" ]; then npm run post:tech; fi
+          if [ "$NICHE" = "all" ] || [ "$NICHE" = "viral" ]; then npm run post:viral; fi
 
-      - name: Save posted-${{ matrix.niche }}.json safely
+      - name: Publish Instagram Reels
+        if: ${{ github.event.inputs.mode != 'post' }}
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
+          CLOUDINARY_API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
+          CLOUDINARY_API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+        run: |
+          NICHE="${{ github.event.inputs.niche || 'all' }}"
+          if [ "$NICHE" = "all" ] || [ "$NICHE" = "cricket" ]; then npm run reel:cricket; fi
+          if [ "$NICHE" = "all" ] || [ "$NICHE" = "tech" ]; then npm run reel:tech; fi
+          if [ "$NICHE" = "all" ] || [ "$NICHE" = "viral" ]; then npm run reel:viral; fi
+
+      - name: Commit updated state files
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add posted-${{ matrix.niche }}.json
-          if ! git diff --staged --quiet; then
-            git commit -m "chore(${{ matrix.niche }}): update posted links [skip ci]"
-            for i in 1 2 3 4 5; do
-              git pull --rebase origin main && git push && break || sleep 3
-            done
-          fi
+          git add posted-*.json dedup-*.json
+          git diff --staged --quiet || git commit -m "Update posted and dedup news state [skip ci]"
+          git pull --rebase origin main
+          git push origin main
