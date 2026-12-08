@@ -21,7 +21,7 @@ const parser = new Parser({
 });
 
 const ai = new GoogleGenAI({ apiKey: (process.env.GEMINI_API_KEY || '').trim() });
-const GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-2.5-flash'];
+const GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'];
 
 cloudinary.config({
   cloud_name: (process.env.CLOUDINARY_CLOUD_NAME || '').trim(),
@@ -64,6 +64,69 @@ const ALL_IPL_TEAM_HANDLES = [
   'gujarat_titans',
   'lucknowsupergiants',
 ];
+
+const ENTITY_TO_VERIFIED_HANDLE = {
+  icc: 'icc',
+  'international cricket council': 'icc',
+  bcci: 'bcci',
+  ipl: 'iplt20',
+  'tata ipl': 'iplt20',
+  'team india': 'indiancricketteam',
+  'indian cricket team': 'indiancricketteam',
+  india: 'indiancricketteam',
+  'zimbabwe cricket': 'zimbabwecricket',
+  zimbabwe: 'zimbabwecricket',
+  'england cricket': 'englandcricket',
+  england: 'englandcricket',
+  'cricket australia': 'cricketcomau',
+  australia: 'cricketcomau',
+  'new zealand cricket': 'blackcapsnz',
+  blackcaps: 'blackcapsnz',
+  'new zealand': 'blackcapsnz',
+  'south africa cricket': 'proteasmen',
+  proteas: 'proteasmen',
+  'south africa': 'proteasmen',
+  'pakistan cricket': 'therealpcb',
+  pakistan: 'therealpcb',
+  'sri lanka cricket': 'officialslc',
+  'sri lanka': 'officialslc',
+  'bangladesh cricket': 'bcbtigercricket',
+  bangladesh: 'bcbtigercricket',
+  'west indies cricket': 'windiescricket',
+  'west indies': 'windiescricket',
+  'afghanistan cricket': 'afghanistancricketboard',
+  afghanistan: 'afghanistancricketboard',
+  apple: 'apple',
+  samsung: 'samsung',
+  'samsung india': 'samsungindia',
+  google: 'google',
+  'google india': 'googleindia',
+  oneplus: 'oneplus',
+  'oneplus india': 'oneplus_india',
+  xiaomi: 'xiaomiindia',
+  'xiaomi india': 'xiaomiindia',
+  realme: 'realmeindia',
+  vivo: 'vivo_india',
+  oppo: 'oppoindia',
+  nothing: 'nothing',
+  openai: 'openai',
+  nvidia: 'nvidia',
+  microsoft: 'microsoft',
+  meta: 'meta',
+  isro: 'isro',
+  'narendra modi': 'narendramodi',
+  'pm modi': 'narendramodi',
+  pmo: 'pmoindia',
+  'virat kohli': 'virat.kohli',
+  'rohit sharma': 'rohitsharma45',
+  'suryakumar yadav': 'surya_14kumar',
+  'jasprit bumrah': 'jaspritb1',
+  'hardik pandya': 'hardikpandya93',
+  'kl rahul': 'klrahul',
+  'shubman gill': 'shubmangill',
+  'rishabh pant': 'rishabpant',
+  'ms dhoni': 'mahi7781',
+};
 
 function isIplStory(title = '', summary = '', feedNiche = '') {
   const combined = `${title} ${summary} ${feedNiche}`;
@@ -110,7 +173,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function generateGeminiContentWithFallback(params) {
   let lastErr;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < GEMINI_MODELS.length * 2; attempt++) {
     const model = GEMINI_MODELS[attempt % GEMINI_MODELS.length];
     try {
       return await ai.models.generateContent({ ...params, model });
@@ -118,9 +181,13 @@ async function generateGeminiContentWithFallback(params) {
       lastErr = err;
       const msg = String(err.message || '');
       if (msg.includes('503') || msg.includes('429') || msg.includes('UNAVAILABLE')) {
-        const waitMs = (attempt + 1) * 3500;
-        console.warn(`Gemini (${model}) busy (503/429); retrying on fallback in ${waitMs / 1000}s...`);
+        const waitMs = (attempt + 1) * 3000;
+        console.warn(`Gemini (${model}) busy (503/429); retrying on next model in ${waitMs / 1000}s...`);
         await sleep(waitMs);
+        continue;
+      }
+      if (msg.includes('404') || msg.includes('NOT_FOUND')) {
+        console.warn(`Model ${model} unavailable (404); switching to next Gemini model...`);
         continue;
       }
       throw err;
@@ -478,7 +545,7 @@ Details: ${snippet}`,
         '5) storyMood: one of ["tragic_somber", "serious_investigative", "dramatic_tense", "tech_futuristic", "hype_celebratory"], ' +
         '6) isSensitiveOrTragic: true if the news involves death, mourning, injury, tragedy, war, or disaster; otherwise false, ' +
         '7) audioSearchQueries: 2 short trending Instagram Reels music search phrases matching storyMood, ' +
-        '8) tagEntities: up to 4 exact real-world names of people, cricket boards/leagues (e.g. "IPL", "BCCI", "Team India", "ICC"), IPL franchises, or tech companies (e.g. "Samsung India", "Apple", "Google India") directly featured in the story that should be tagged on Instagram, and ' +
+        '8) tagEntities: up to 5 exact real-world names of people (players, coaches, leaders, CEOs), cricket boards/leagues (e.g. "ICC", "BCCI", "IPL", "Team India", "Zimbabwe Cricket"), IPL franchises, or tech companies (e.g. "Samsung India", "Apple", "Google India") directly featured in the story that should be tagged on Instagram, and ' +
         '9) locationQuery: primary country, city, or stadium name related to the story for Instagram location tagging (e.g. "India", "Cape Town", "Mumbai", "Bengaluru"), or "" if none applies.',
       responseMimeType: 'application/json',
       responseSchema: {
@@ -527,7 +594,7 @@ Details: ${snippet}`,
   return data;
 }
 
-async function searchInstagramHandleViaWeb(browser, entityName) {
+async function searchInstagramHandleViaWeb(browser, entityName, contextHint = '') {
   if (!browser || !entityName) return '';
   const page = await browser.newPage({
     viewport: { width: 1280, height: 800 },
@@ -535,7 +602,8 @@ async function searchInstagramHandleViaWeb(browser, entityName) {
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
   });
   try {
-    const q = `site:instagram.com "${entityName}" official`;
+    const cleanHint = contextHint.replace(/[^\w\s]/g, ' ').split(/\s+/).slice(0, 4).join(' ');
+    const q = `site:instagram.com "${entityName}" ${cleanHint}`.trim();
     await page.goto(`https://www.bing.com/search?q=${encodeURIComponent(q)}`, {
       waitUntil: 'domcontentloaded',
       timeout: 12000,
@@ -569,73 +637,107 @@ async function searchInstagramHandleViaWeb(browser, entityName) {
 
 async function resolveVerifiedHandlesViaGoogleSearch(
   tagEntities = [],
-  { headline = '', summary = '', browser = null } = {}
+  { headline = '', summary = '', browser = null, nicheKey = '' } = {}
 ) {
   const entities = (tagEntities || [])
     .map((e) => String(e || '').trim())
     .filter(Boolean)
-    .slice(0, 4);
+    .slice(0, 5);
 
-  if (entities.length === 0) return [];
-  console.log(`Searching Google for official IG handles of: ${JSON.stringify(entities)}`);
+  console.log(`Resolving official IG handles for: ${JSON.stringify(entities)}`);
 
   const verifiedHandles = [];
+  const unresolvedEntities = [];
 
-  try {
-    const searchPrompt = `News Headline: "${headline}"
+  for (const entity of entities) {
+    const key = entity.toLowerCase();
+    if (ENTITY_TO_VERIFIED_HANDLE[key]) {
+      const handle = ENTITY_TO_VERIFIED_HANDLE[key];
+      if (!verifiedHandles.includes(handle)) {
+        console.log(`Directory-verified IG handle: @${handle} (${entity})`);
+        verifiedHandles.push(handle);
+      }
+    } else {
+      unresolvedEntities.push(entity);
+    }
+  }
+
+  if (unresolvedEntities.length > 0) {
+    try {
+      const searchPrompt = `News Headline: "${headline}"
 News Summary: "${summary}"
-Entities to tag: ${JSON.stringify(entities)}
+Entities to tag: ${JSON.stringify(unresolvedEntities)}
 
 Use Google Search to find the exact official Instagram username (@handle) for each entity above by checking site:instagram.com results.
 Rules:
 1. Only include accounts confirmed via Google Search results (instagram.com/<username>) to be the real, official account of that person, cricket board, sports team, or brand.
-2. For Indian tech/sports news, prefer the official Indian regional handle (e.g., samsungindia, googleindia, iplt20, bcci, indiancricketteam) or the official global handle (e.g., apple, samsung, icc) if no regional handle exists.
-3. Reject fan pages, meme accounts, or unverified lookalikes.
-4. Return ONLY a JSON object in this exact format (no markdown fences):
+2. Reject fan pages, meme accounts, or unverified lookalikes.
+3. Return ONLY a JSON object in this exact format (no markdown fences):
 {"verified":[{"entity":"Entity Name","username":"exact_handle","reason":"why this is confirmed official"}]}`;
 
-    const response = await generateGeminiContentWithFallback({
-      contents: searchPrompt,
-      config: {
-        tools: [{ googleSearch: {} }],
-      },
-    });
+      const response = await generateGeminiContentWithFallback({
+        contents: searchPrompt,
+        config: {
+          tools: [{ googleSearch: {} }],
+        },
+      });
 
-    const rawText = (response.text || '').trim();
-    const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-    if (jsonMatch) {
-      const parsed = JSON.parse(jsonMatch[0]);
-      for (const item of parsed.verified || []) {
-        const clean = String(item.username || '')
-          .replace(/^@+/, '')
-          .trim()
-          .toLowerCase();
-        if (
-          clean &&
-          /^[a-z0-9._]{1,30}$/.test(clean) &&
-          !['p', 'reel', 'reels', 'explore', 'stories', 'instagram'].includes(clean) &&
-          !verifiedHandles.includes(clean)
-        ) {
-          console.log(`Google-verified IG handle: @${clean} (${item.entity} — ${item.reason})`);
-          verifiedHandles.push(clean);
+      const rawText = (response.text || '').trim();
+      const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+      if (jsonMatch) {
+        const parsed = JSON.parse(jsonMatch[0]);
+        for (const item of parsed.verified || []) {
+          const clean = String(item.username || '')
+            .replace(/^@+/, '')
+            .trim()
+            .toLowerCase();
+          if (
+            clean &&
+            /^[a-z0-9._]{1,30}$/.test(clean) &&
+            !['p', 'reel', 'reels', 'explore', 'stories', 'instagram'].includes(clean) &&
+            !verifiedHandles.includes(clean)
+          ) {
+            console.log(`Google-verified IG handle: @${clean} (${item.entity} — ${item.reason})`);
+            verifiedHandles.push(clean);
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('Google Search handle lookup fallback triggered:', err.message);
+    }
+
+    if (browser) {
+      for (const entity of unresolvedEntities) {
+        const alreadyFound = verifiedHandles.some((h) =>
+          h.includes(entity.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 6))
+        );
+        if (alreadyFound) continue;
+        const slug = await searchInstagramHandleViaWeb(browser, entity, headline);
+        if (slug && !verifiedHandles.includes(slug)) {
+          console.log(`Web-search verified IG handle: @${slug} (${entity})`);
+          verifiedHandles.push(slug);
         }
       }
     }
-  } catch (err) {
-    console.warn('Google Search handle lookup fallback triggered:', err.message);
   }
 
-  if (verifiedHandles.length === 0 && browser) {
-    for (const entity of entities) {
-      const slug = await searchInstagramHandleViaWeb(browser, entity);
-      if (slug && !verifiedHandles.includes(slug)) {
-        console.log(`Web-search verified IG handle: @${slug} (${entity})`);
-        verifiedHandles.push(slug);
+  // Fallback keyword scan on headline/summary so governing bodies or brands in the title are never missed
+  if (verifiedHandles.length === 0) {
+    const textBlob = `${headline} ${summary}`.toLowerCase();
+    for (const [kw, handle] of Object.entries(ENTITY_TO_VERIFIED_HANDLE)) {
+      if (kw.length >= 3 && new RegExp(`\\b${kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(textBlob)) {
+        if (!verifiedHandles.includes(handle)) {
+          console.log(`Keyword-matched verified IG handle: @${handle} (${kw})`);
+          verifiedHandles.push(handle);
+        }
       }
+    }
+    if (verifiedHandles.length === 0 && nicheKey === 'cricket') {
+      verifiedHandles.push('icc');
     }
   }
 
-  return verifiedHandles.slice(0, 4);
+  return verifiedHandles.slice(0, 6);
 }
 
 async function resolveInstagramLocationId(locationQuery) {
@@ -1234,7 +1336,6 @@ async function waitForMediaContainerReady(creationId, token, maxAttempts = 20) {
   throw new Error('Timed out waiting for Instagram Reel container to finish processing');
 }
 
-// Creates an IG media container and prunes any single username whose privacy settings block Tag People, keeping all allowed tags intact
 async function createContainerWithSmartUserTags(igUserId, token, basePayload, candidateTags = []) {
   let activeTags = [...candidateTags];
 
@@ -1455,6 +1556,7 @@ async function checkAndPostNews() {
             headline: item.title || copy.cardHeadline,
             summary: item.contentSnippet || copy.cardSummary,
             browser,
+            nicheKey: feedSource.key,
           });
           if (isIplStory(item.title, item.contentSnippet, feedSource.niche)) {
             verifiedHandles = [...new Set([...ALL_IPL_TEAM_HANDLES, ...verifiedHandles])];
