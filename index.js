@@ -453,6 +453,7 @@ async function fetchMoodMatchedInstagramAudio({
   storyMood,
   isSensitiveOrTragic,
   audioSearchQueries = [],
+  isFromStaticImage = false,
 }) {
   const igUserId = (process.env.IG_USER_ID || '').trim();
   const token = (process.env.IG_ACCESS_TOKEN || '').trim();
@@ -464,11 +465,14 @@ async function fetchMoodMatchedInstagramAudio({
     try {
       const url = new URL(`https://graph.facebook.com/${GRAPH_VERSION}/${igUserId}/ig_audio`);
       url.searchParams.set('access_token', token);
-      url.searchParams.set('limit', '15');
+      url.searchParams.set('limit', '20');
       if (q) url.searchParams.set('search_query', q);
 
       const res = await fetch(url.toString());
       const json = await res.json();
+      if (json.error) {
+        console.warn(`ig_audio API notice (${q || 'trending'}):`, json.error.message);
+      }
       if (Array.isArray(json.data)) {
         for (const track of json.data) {
           if (track.audio_id && !candidateTracks.some((t) => t.audio_id === track.audio_id)) {
@@ -488,12 +492,18 @@ async function fetchMoodMatchedInstagramAudio({
   }
 
   if (candidateTracks.length === 0) {
+    console.log('ig_audio returned 0 candidate tracks; will use fallback audio.');
     return null;
   }
+
+  const staticImagePriorityNote = isFromStaticImage
+    ? 'NOTE: This Reel is built from a static news photo (no original video speech), so STRONGLY prioritize tracks with is_trending_pool=true to maximize Reel discovery and views, provided they pass the mood/tragedy check.'
+    : '';
 
   const selectionPrompt = `Headline: "${headline}"
 Detected Mood: ${storyMood}
 Is Sensitive / Death / Tragedy: ${isSensitiveOrTragic}
+${staticImagePriorityNote}
 
 Candidate Instagram Audio Tracks:
 ${JSON.stringify(candidateTracks, null, 2)}
@@ -530,7 +540,7 @@ CRITICAL RULE: If isSensitiveOrTragic is true (death, accident, mourning, disast
     if (!chosen) return null;
 
     console.log(
-      `Selected IG Audio: "${chosen.title}" by ${chosen.artist || 'Unknown'} (${verdict.reason})`
+      `Selected IG Audio (trending=${chosen.is_trending_pool}): "${chosen.title}" by ${chosen.artist || 'Unknown'} (${verdict.reason})`
     );
     return chosen;
   } catch (err) {
@@ -546,6 +556,22 @@ function pickLocalMoodTrack(storyMood) {
   if (files.length === 0) return '';
   const chosen = files[Math.floor(Math.random() * files.length)];
   return path.join(dir, chosen);
+}
+
+function generateFallbackMoodAudio(storyMood, outWavPath = './tmp_mood_bed.wav') {
+  const moodConfigs = {
+    tragic_somber: "aevalsrc='0.06*sin(2*PI*220*t)+0.04*sin(2*PI*261.63*t)+0.03*sin(2*PI*329.63*t)':s=44100:d=14,lowpass=f=520,afade=t=in:st=0:d=1.5,afade=t=out:st=12:d=2",
+    serious_investigative: "aevalsrc='0.06*sin(2*PI*110*t)+0.04*sin(2*PI*164.81*t)*(0.6+0.4*sin(2*PI*2*t))':s=44100:d=14,lowpass=f=680,afade=t=in:st=0:d=1,afade=t=out:st=12.5:d=1.5",
+    dramatic_tense: "aevalsrc='0.07*sin(2*PI*98*t)+0.05*sin(2*PI*146.83*t)*(0.5+0.5*sin(2*PI*3*t))':s=44100:d=14,lowpass=f=750,afade=t=in:st=0:d=0.8,afade=t=out:st=12.5:d=1.5",
+    tech_futuristic: "aevalsrc='0.05*sin(2*PI*293.66*t)+0.04*sin(2*PI*440*t)+0.03*sin(2*PI*587.33*t)*(0.6+0.4*sin(2*PI*4*t))':s=44100:d=14,lowpass=f=1100,afade=t=in:st=0:d=1,afade=t=out:st=12.5:d=1.5",
+    hype_celebratory: "aevalsrc='0.06*sin(2*PI*261.63*t)+0.05*sin(2*PI*329.63*t)+0.05*sin(2*PI*392.00*t)*(0.5+0.5*sin(2*PI*4*t))':s=44100:d=14,lowpass=f=1200,afade=t=in:st=0:d=0.8,afade=t=out:st=12.5:d=1.5",
+  };
+  const filter = moodConfigs[storyMood] || moodConfigs.serious_investigative;
+  execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', filter, outWavPath], {
+    stdio: 'ignore',
+    timeout: 15000,
+  });
+  return outWavPath;
 }
 
 async function extractTransparentReelOverlay(browser, outPngPath = './tmp_reel_overlay.png') {
@@ -771,13 +797,21 @@ function escapeDrawtext(str) {
 
 async function renderNewsReel(
   browser,
-  { rawVideoPath, cardHeadline, cardSummary, useNativeIgAudio = false, localMusicPath = '' },
+  {
+    rawVideoPath,
+    cardHeadline,
+    cardSummary,
+    storyMood = 'serious_investigative',
+    useNativeIgAudio = false,
+    localMusicPath = '',
+    forceBackgroundAudio = false,
+  },
   outputPath
 ) {
   const cleanOverlayPng = await extractTransparentReelOverlay(browser);
+  let generatedAudioPath = '';
 
   try {
-    // Wrap tighter horizontally so text never touches the right-hand Reel UI buttons
     const headlineLines = wrapTextLines(cardHeadline.toUpperCase(), 21).slice(0, 3);
     const summaryLines = wrapTextLines(cardSummary, 35);
 
@@ -786,7 +820,6 @@ async function renderNewsReel(
     const summaryStartY = headlineStartY + headlineLines.length * lineHeightHead + 22;
     const lineHeightSum = 40;
 
-    // Shift center slightly left (x = (w - 110 - text_w)/2) to leave room for IG right-side icons
     const drawtextFilters = [];
     headlineLines.forEach((line, idx) => {
       const y = headlineStartY + idx * lineHeightHead;
@@ -809,11 +842,18 @@ async function renderNewsReel(
       `[with_tpl]${drawtextFilters.join(',')}[outv]`,
     ].join(';');
 
+    let effectiveMusicPath = localMusicPath && fs.existsSync(localMusicPath) ? localMusicPath : '';
+    if (!useNativeIgAudio && !effectiveMusicPath && forceBackgroundAudio) {
+      generatedAudioPath = generateFallbackMoodAudio(storyMood);
+      effectiveMusicPath = generatedAudioPath;
+    }
+
     const ffmpegArgs = ['-y', '-i', rawVideoPath, '-i', cleanOverlayPng];
 
-    if (!useNativeIgAudio && localMusicPath && fs.existsSync(localMusicPath)) {
-      ffmpegArgs.push('-stream_loop', '-1', '-i', localMusicPath);
-      const fullFilter = `${videoFilter};[2:a]volume=0.22,afade=t=out:st=12.5:d=1.5[outa]`;
+    if (!useNativeIgAudio && effectiveMusicPath) {
+      ffmpegArgs.push('-stream_loop', '-1', '-i', effectiveMusicPath);
+      const volumeLevel = generatedAudioPath ? '1.0' : '0.24';
+      const fullFilter = `${videoFilter};[2:a]volume=${volumeLevel},afade=t=out:st=12.5:d=1.5[outa]`;
       ffmpegArgs.push('-filter_complex', fullFilter, '-map', '[outv]', '-map', '[outa]');
     } else {
       ffmpegArgs.push('-filter_complex', videoFilter, '-map', '[outv]');
@@ -838,6 +878,7 @@ async function renderNewsReel(
     execFileSync('ffmpeg', ffmpegArgs, { stdio: 'inherit', timeout: 60000 });
   } finally {
     if (fs.existsSync(cleanOverlayPng)) fs.unlinkSync(cleanOverlayPng);
+    if (generatedAudioPath && fs.existsSync(generatedAudioPath)) fs.unlinkSync(generatedAudioPath);
   }
 }
 
@@ -933,7 +974,7 @@ async function publishReelToInstagram(videoUrl, caption, selectedAudio = null) {
     };
   }
 
-  let createRes = await fetch(
+  const createRes = await fetch(
     `https://graph.facebook.com/${GRAPH_VERSION}/${igUserId}/media`,
     {
       method: 'POST',
@@ -941,20 +982,10 @@ async function publishReelToInstagram(videoUrl, caption, selectedAudio = null) {
       body: JSON.stringify(createPayload),
     }
   );
-  let createData = await createRes.json();
+  const createData = await createRes.json();
 
   if (!createData.id && createPayload.audio_configuration) {
-    console.warn('Retrying Reel container without external audio_id:', JSON.stringify(createData));
-    delete createPayload.audio_configuration;
-    createRes = await fetch(
-      `https://graph.facebook.com/${GRAPH_VERSION}/${igUserId}/media`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(createPayload),
-      }
-    );
-    createData = await createRes.json();
+    return { id: null, audioRejected: true, error: JSON.stringify(createData) };
   }
 
   if (!createData.id) {
@@ -979,7 +1010,7 @@ async function publishReelToInstagram(videoUrl, caption, selectedAudio = null) {
     throw new Error(`Reel publish failed: ${JSON.stringify(publishData)}`);
   }
 
-  return publishData.id;
+  return { id: publishData.id, audioRejected: false };
 }
 
 async function checkAndPostNews() {
@@ -1019,12 +1050,14 @@ async function checkAndPostNews() {
 
           let mediaId = '';
           if (postMode === 'reel') {
+            let isFromStaticImage = false;
             let rawVideoPath = await searchAndDownloadVideo(browser, copy.imageKeyword);
             if (!rawVideoPath) {
               console.log(`No video clip found for "${copy.imageKeyword}" — falling back to animated photo.`);
               const fallbackImg = await searchImageViaPlaywright(browser, copy.imageKeyword, copy.cardHeadline);
               if (fallbackImg) {
                 rawVideoPath = buildMotionClipFromImage(fallbackImg);
+                isFromStaticImage = Boolean(rawVideoPath);
               }
             }
             if (!rawVideoPath) {
@@ -1032,14 +1065,20 @@ async function checkAndPostNews() {
               continue;
             }
 
-            const selectedAudio = await fetchMoodMatchedInstagramAudio({
-              headline: copy.cardHeadline,
-              storyMood: copy.storyMood,
-              isSensitiveOrTragic: copy.isSensitiveOrTragic,
-              audioSearchQueries: copy.audioSearchQueries,
-            });
+            // Attach trending/mood audio ONLY when a static photo is converted into a Reel;
+            // keep original clip audio untouched whenever a real video clip is fetched.
+            const selectedAudio = isFromStaticImage
+              ? await fetchMoodMatchedInstagramAudio({
+                  headline: copy.cardHeadline,
+                  storyMood: copy.storyMood,
+                  isSensitiveOrTragic: copy.isSensitiveOrTragic,
+                  audioSearchQueries: copy.audioSearchQueries,
+                  isFromStaticImage: true,
+                })
+              : null;
 
-            const localMusicPath = selectedAudio ? '' : pickLocalMoodTrack(copy.storyMood);
+            const localMusicPath =
+              isFromStaticImage && !selectedAudio ? pickLocalMoodTrack(copy.storyMood) : '';
 
             await renderNewsReel(
               browser,
@@ -1047,14 +1086,40 @@ async function checkAndPostNews() {
                 rawVideoPath,
                 cardHeadline: copy.cardHeadline,
                 cardSummary: copy.cardSummary,
+                storyMood: copy.storyMood,
                 useNativeIgAudio: Boolean(selectedAudio),
                 localMusicPath,
+                forceBackgroundAudio: isFromStaticImage,
               },
               LOCAL_MP4
             );
 
-            const { url, publicId } = await uploadVideoToPublicUrl(LOCAL_MP4);
-            mediaId = await publishReelToInstagram(url, copy.caption, selectedAudio);
+            let { url, publicId } = await uploadVideoToPublicUrl(LOCAL_MP4);
+            let publishResult = await publishReelToInstagram(url, copy.caption, selectedAudio);
+
+            if (publishResult.audioRejected) {
+              console.warn('IG rejected external audio_id; re-rendering Reel with mood-matched audio track:', publishResult.error);
+              await cloudinary.uploader.destroy(publicId, { resource_type: 'video' });
+
+              await renderNewsReel(
+                browser,
+                {
+                  rawVideoPath,
+                  cardHeadline: copy.cardHeadline,
+                  cardSummary: copy.cardSummary,
+                  storyMood: copy.storyMood,
+                  useNativeIgAudio: false,
+                  localMusicPath: pickLocalMoodTrack(copy.storyMood),
+                  forceBackgroundAudio: true,
+                },
+                LOCAL_MP4
+              );
+
+              ({ url, publicId } = await uploadVideoToPublicUrl(LOCAL_MP4));
+              publishResult = await publishReelToInstagram(url, copy.caption, null);
+            }
+
+            mediaId = publishResult.id;
 
             if (fs.existsSync(rawVideoPath)) fs.unlinkSync(rawVideoPath);
             if (fs.existsSync(LOCAL_MP4)) fs.unlinkSync(LOCAL_MP4);
