@@ -175,10 +175,10 @@ function findTemplateFile() {
 }
 
 function findReelTemplateFile() {
-  for (const name of ['ReelTemplate.png', 'reel_template.png', 'reel-template.png']) {
+  for (const name of ['ReelTemplate.png', 'reel_template.png', 'reel-template.png', 'Template.png']) {
     if (fs.existsSync(`./${name}`)) return `./${name}`;
   }
-  throw new Error('Missing ReelTemplate.png (1080x1920 transparent PNG) in project root');
+  throw new Error('Missing ReelTemplate.png in project root');
 }
 
 async function isValidDecodedImage(page, dataUri) {
@@ -362,6 +362,36 @@ async function searchAndDownloadVideo(browser, query, tempRawPath = './raw_clip.
   return '';
 }
 
+function buildMotionClipFromImage(dataUri, tempRawPath = './raw_clip.mp4') {
+  const match = dataUri.match(/^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/);
+  if (!match) return '';
+  const ext = match[1].includes('png') ? 'png' : 'jpg';
+  const tempImg = `./tmp_reel_src.${ext}`;
+  fs.writeFileSync(tempImg, Buffer.from(match[2], 'base64'));
+
+  try {
+    if (fs.existsSync(tempRawPath)) fs.unlinkSync(tempRawPath);
+    execFileSync(
+      'ffmpeg',
+      [
+        '-y',
+        '-loop', '1',
+        '-i', tempImg,
+        '-vf',
+        "scale=1200:2134:force_original_aspect_ratio=increase,crop=1200:2134,zoompan=z='min(zoom+0.0008,1.15)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=420:s=1080x1920:fps=30",
+        '-t', '14',
+        '-c:v', 'libx264',
+        '-pix_fmt', 'yuv420p',
+        tempRawPath,
+      ],
+      { stdio: 'ignore', timeout: 45000 }
+    );
+    return fs.existsSync(tempRawPath) ? tempRawPath : '';
+  } finally {
+    if (fs.existsSync(tempImg)) fs.unlinkSync(tempImg);
+  }
+}
+
 async function generateNewsCopy(title, snippet, niche) {
   const response = await ai.models.generateContent({
     model: 'gemini-3.5-flash-lite',
@@ -372,7 +402,7 @@ Details: ${snippet}`,
       systemInstruction:
         'You run a viral Indian Tech, Upcoming IPL 2027 & International Cricket, and Trending India Instagram page. Never frame old 2026 IPL match results as breaking news. Carefully evaluate the emotional tone of the story (especially deaths, accidents, illness, grief, crime, or disasters). Return strict JSON with: ' +
         '1) cardHeadline: bold punchy headline (max 9 words, no emojis), ' +
-        '2) cardSummary: informative 2-3 sentence news summary (26 to 34 words) for the graphic card, ' +
+        '2) cardSummary: informative 2-3 sentence news summary (24 to 30 words) for the graphic card, ' +
         '3) imageKeyword: exact primary person/product/event name + 1 context word (never vague team-only queries), ' +
         '4) caption: engaging 2-sentence Instagram caption ending with a respectful, appropriate comment prompt, followed by 4 niche hashtags plus #eviwibe, ' +
         '5) storyMood: one of ["tragic_somber", "serious_investigative", "dramatic_tense", "tech_futuristic", "hype_celebratory"], ' +
@@ -516,6 +546,52 @@ function pickLocalMoodTrack(storyMood) {
   if (files.length === 0) return '';
   const chosen = files[Math.floor(Math.random() * files.length)];
   return path.join(dir, chosen);
+}
+
+async function extractTransparentReelOverlay(browser, outPngPath = './tmp_reel_overlay.png') {
+  const templatePath = findReelTemplateFile();
+  const mime = templatePath.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
+  const rawTemplateBase64 = `data:${mime};base64,${fs.readFileSync(templatePath).toString('base64')}`;
+
+  const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
+  try {
+    const cleanedDataUrl = await page.evaluate(async (src) => {
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          canvas.width = 1080;
+          canvas.height = 1920;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, 1080, 1920);
+          const frame = ctx.getImageData(0, 0, 1080, 1920);
+          const d = frame.data;
+
+          for (let y = 0; y < 1920; y++) {
+            for (let x = 0; x < 1080; x++) {
+              const i = (y * 1080 + x) * 4;
+              const r = d[i], g = d[i + 1], b = d[i + 2];
+              const isRedLogo = y < 340 && x < 340 && r > 130 && g < 100 && b < 100;
+              const isBottomLinks = y > 1640;
+
+              if (!isRedLogo && !isBottomLinks) {
+                d[i + 3] = 0;
+              }
+            }
+          }
+          ctx.putImageData(frame, 0, 0);
+          resolve(canvas.toDataURL('image/png'));
+        };
+        img.src = src;
+      });
+    }, rawTemplateBase64);
+
+    const base64 = cleanedDataUrl.replace(/^data:image\/png;base64,/, '');
+    fs.writeFileSync(outPngPath, Buffer.from(base64, 'base64'));
+    return outPngPath;
+  } finally {
+    await page.close();
+  }
 }
 
 async function renderNewsCard(browser, { cardHeadline, cardSummary, articleImageBase64 }, outputPath) {
@@ -693,73 +769,76 @@ function escapeDrawtext(str) {
     .replace(/%/g, '\\%');
 }
 
-function renderNewsReel(
+async function renderNewsReel(
+  browser,
   { rawVideoPath, cardHeadline, cardSummary, useNativeIgAudio = false, localMusicPath = '' },
   outputPath
 ) {
-  const templatePath = findReelTemplateFile();
+  const cleanOverlayPng = await extractTransparentReelOverlay(browser);
 
-  const headlineLines = wrapTextLines(cardHeadline.toUpperCase(), 24).slice(0, 3);
-  const summaryLines = wrapTextLines(cardSummary, 40).slice(0, 4);
+  try {
+    // Wrap tighter horizontally so text never touches the right-hand Reel UI buttons
+    const headlineLines = wrapTextLines(cardHeadline.toUpperCase(), 21).slice(0, 3);
+    const summaryLines = wrapTextLines(cardSummary, 35);
 
-  const headlineStartY = 1230;
-  const lineHeightHead = 64;
-  const summaryStartY = headlineStartY + headlineLines.length * lineHeightHead + 24;
-  const lineHeightSum = 42;
+    const headlineStartY = 1130;
+    const lineHeightHead = 62;
+    const summaryStartY = headlineStartY + headlineLines.length * lineHeightHead + 22;
+    const lineHeightSum = 40;
 
-  const drawtextFilters = [];
-  headlineLines.forEach((line, idx) => {
-    const y = headlineStartY + idx * lineHeightHead;
-    drawtextFilters.push(
-      `drawtext=text='${escapeDrawtext(line)}':fontcolor=0xe21b1b:fontsize=54:font='Arial':x=(w-text_w)/2:y=${y}:shadowcolor=black@0.95:shadowx=3:shadowy=3`
-    );
-  });
-  summaryLines.forEach((line, idx) => {
-    const y = summaryStartY + idx * lineHeightSum;
-    drawtextFilters.push(
-      `drawtext=text='${escapeDrawtext(line)}':fontcolor=white:fontsize=32:font='Arial':x=(w-text_w)/2:y=${y}:shadowcolor=black@0.9:shadowx=2:shadowy=2`
-    );
-  });
+    // Shift center slightly left (x = (w - 110 - text_w)/2) to leave room for IG right-side icons
+    const drawtextFilters = [];
+    headlineLines.forEach((line, idx) => {
+      const y = headlineStartY + idx * lineHeightHead;
+      drawtextFilters.push(
+        `drawtext=text='${escapeDrawtext(line)}':fontcolor=0xe21b1b:fontsize=52:x=(w-110-text_w)/2:y=${y}:shadowcolor=black@0.95:shadowx=3:shadowy=3`
+      );
+    });
+    summaryLines.forEach((line, idx) => {
+      const y = summaryStartY + idx * lineHeightSum;
+      drawtextFilters.push(
+        `drawtext=text='${escapeDrawtext(line)}':fontcolor=white:fontsize=31:x=(w-110-text_w)/2:y=${y}:shadowcolor=black@0.9:shadowx=2:shadowy=2`
+      );
+    });
 
-  const videoFilter = [
-    `[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1[bg]`,
-    `[bg]drawbox=x=0:y=1120:w=1080:h=800:color=black@0.72:t=fill[scrim]`,
-    `[1:v]scale=1080:1920[tpl]`,
-    `[scrim][tpl]overlay=0:0[with_tpl]`,
-    `[with_tpl]${drawtextFilters.join(',')}[outv]`,
-  ].join(';');
+    const videoFilter = [
+      `[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1[bg]`,
+      `[bg]drawbox=x=0:y=1020:w=1080:h=900:color=black@0.76:t=fill[scrim]`,
+      `[1:v]scale=1080:1920[tpl]`,
+      `[scrim][tpl]overlay=0:0[with_tpl]`,
+      `[with_tpl]${drawtextFilters.join(',')}[outv]`,
+    ].join(';');
 
-  const ffmpegArgs = ['-y', '-i', rawVideoPath, '-i', templatePath];
+    const ffmpegArgs = ['-y', '-i', rawVideoPath, '-i', cleanOverlayPng];
 
-  if (!useNativeIgAudio && localMusicPath && fs.existsSync(localMusicPath)) {
-    ffmpegArgs.push('-stream_loop', '-1', '-i', localMusicPath);
-    const fullFilter = `${videoFilter};[2:a]volume=0.22,afade=t=out:st=12.5:d=1.5[outa]`;
-    ffmpegArgs.push(
-      '-filter_complex', fullFilter,
-      '-map', '[outv]',
-      '-map', '[outa]'
-    );
-  } else {
-    ffmpegArgs.push('-filter_complex', videoFilter, '-map', '[outv]');
-    if (useNativeIgAudio) {
-      ffmpegArgs.push('-an');
+    if (!useNativeIgAudio && localMusicPath && fs.existsSync(localMusicPath)) {
+      ffmpegArgs.push('-stream_loop', '-1', '-i', localMusicPath);
+      const fullFilter = `${videoFilter};[2:a]volume=0.22,afade=t=out:st=12.5:d=1.5[outa]`;
+      ffmpegArgs.push('-filter_complex', fullFilter, '-map', '[outv]', '-map', '[outa]');
     } else {
-      ffmpegArgs.push('-map', '0:a?');
+      ffmpegArgs.push('-filter_complex', videoFilter, '-map', '[outv]');
+      if (useNativeIgAudio) {
+        ffmpegArgs.push('-an');
+      } else {
+        ffmpegArgs.push('-map', '0:a?');
+      }
     }
+
+    ffmpegArgs.push(
+      '-t', '14',
+      '-c:v', 'libx264',
+      '-preset', 'fast',
+      '-crf', '22',
+      '-pix_fmt', 'yuv420p',
+      ...(useNativeIgAudio ? [] : ['-c:a', 'aac', '-b:a', '128k']),
+      '-movflags', '+faststart',
+      outputPath
+    );
+
+    execFileSync('ffmpeg', ffmpegArgs, { stdio: 'inherit', timeout: 60000 });
+  } finally {
+    if (fs.existsSync(cleanOverlayPng)) fs.unlinkSync(cleanOverlayPng);
   }
-
-  ffmpegArgs.push(
-    '-t', '14',
-    '-c:v', 'libx264',
-    '-preset', 'fast',
-    '-crf', '22',
-    '-pix_fmt', 'yuv420p',
-    ...(useNativeIgAudio ? [] : ['-c:a', 'aac', '-b:a', '128k']),
-    '-movflags', '+faststart',
-    outputPath
-  );
-
-  execFileSync('ffmpeg', ffmpegArgs, { stdio: 'inherit', timeout: 60000 });
 }
 
 async function uploadToPublicUrl(filePath) {
@@ -940,9 +1019,16 @@ async function checkAndPostNews() {
 
           let mediaId = '';
           if (postMode === 'reel') {
-            const rawVideoPath = await searchAndDownloadVideo(browser, copy.imageKeyword);
+            let rawVideoPath = await searchAndDownloadVideo(browser, copy.imageKeyword);
             if (!rawVideoPath) {
-              console.log(`No downloadable video clip for "${copy.imageKeyword}" — skipping.`);
+              console.log(`No video clip found for "${copy.imageKeyword}" — falling back to animated photo.`);
+              const fallbackImg = await searchImageViaPlaywright(browser, copy.imageKeyword, copy.cardHeadline);
+              if (fallbackImg) {
+                rawVideoPath = buildMotionClipFromImage(fallbackImg);
+              }
+            }
+            if (!rawVideoPath) {
+              console.log(`No usable video or verified photo for "${copy.imageKeyword}" — skipping.`);
               continue;
             }
 
@@ -955,7 +1041,8 @@ async function checkAndPostNews() {
 
             const localMusicPath = selectedAudio ? '' : pickLocalMoodTrack(copy.storyMood);
 
-            renderNewsReel(
+            await renderNewsReel(
+              browser,
               {
                 rawVideoPath,
                 cardHeadline: copy.cardHeadline,
