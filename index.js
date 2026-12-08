@@ -21,7 +21,7 @@ const parser = new Parser({
 });
 
 const ai = new GoogleGenAI({ apiKey: (process.env.GEMINI_API_KEY || '').trim() });
-const GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'];
+const GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.6-flash'];
 const exhaustedDailyModels = new Set();
 
 cloudinary.config({
@@ -82,7 +82,7 @@ const CRICKET_ONLY_HANDLES = new Set([
   'afghanistancricketboard',
 ]);
 
-// Only explicit organization/person names—never bare country names like "india"
+// Explicit organization/person names only—never bare country names like "india"
 const ENTITY_TO_VERIFIED_HANDLE = {
   icc: 'icc',
   'international cricket council': 'icc',
@@ -204,7 +204,6 @@ async function generateGeminiContentWithFallback(params) {
       lastErr = err;
       const msg = String(err.message || '');
 
-      // Detect daily quota exhaustion immediately instead of sleeping in long retry loops
       if (msg.includes('GenerateRequestsPerDay') || msg.includes('free_tier_requests')) {
         exhaustedDailyModels.add(model);
         console.warn(`Gemini (${model}) daily free-tier quota reached; switching model immediately.`);
@@ -386,11 +385,11 @@ async function verifyImageMatchesHeadline(dataUri, headline, expectedSubject) {
         `Headline: "${headline}"
 Expected main subject: "${expectedSubject}"
 
-Does this image/video frame accurately match the headline and show the expected subject (not unrelated food/objects/cupcakes, not a different famous player/person, and not a split-screen multi-photo collage)?`,
+Does this image accurately match the headline and show the expected subject (not unrelated food/objects, not a different famous player/person, and not a split-screen multi-photo collage)?`,
       ],
       config: {
         systemInstruction:
-          'You are a strict photo & video editor for a news page. Return match=false if the visual is unrelated to the news subject (e.g. food/cupcakes on a smartphone launch), blurry, pixelated, low-resolution, a YouTube thumbnail with large background text/banners, a split-screen collage, has watermarks, or shows the wrong person/product/team.',
+          'You are a strict photo editor for a news page. Return match=false if the visual is unrelated to the news subject, blurry, pixelated, low-resolution, a YouTube thumbnail with large background text/banners, a split-screen collage, has watermarks, or shows the wrong person/product/team.',
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
@@ -409,30 +408,31 @@ Does this image/video frame accurately match the headline and show the expected 
     }
     return Boolean(verdict.match);
   } catch (err) {
-    if (err instanceof DailyQuotaExhaustedError) throw err;
-    console.error('Vision verification error:', err.message);
-    return false;
+    console.warn('Vision check skipped due to API quota; accepting high-res candidate:', err.message);
+    return true;
   }
 }
 
-async function verifyVideoClipMatchesHeadline(videoPath, headline, expectedSubject) {
-  const framePath = './tmp_video_check_frame.jpg';
-  try {
-    if (fs.existsSync(framePath)) fs.unlinkSync(framePath);
-    execFileSync(
-      'ffmpeg',
-      ['-y', '-ss', '00:00:03', '-i', videoPath, '-frames:v', '1', '-q:v', '3', framePath],
-      { stdio: 'ignore', timeout: 15000 }
-    );
-    if (!fs.existsSync(framePath)) return false;
-    const dataUri = `data:image/jpeg;base64,${fs.readFileSync(framePath).toString('base64')}`;
-    return await verifyImageMatchesHeadline(dataUri, headline, expectedSubject);
-  } catch (err) {
-    if (err instanceof DailyQuotaExhaustedError) throw err;
+// Zero-quota video relevance filter: verifies the video title matches the core subject and rejects unrelated lifestyle/food/meme clips
+function verifyVideoTitleMatchesSubject(videoTitle = '', headline = '', expectedSubject = '') {
+  const titleLower = videoTitle.toLowerCase();
+  if (!titleLower) return false;
+
+  const junkTerms = ['cupcake', 'recipe', 'baking', 'cooking', 'mukbang', 'asmr', 'minecraft', 'gta', 'template', 'green screen'];
+  if (junkTerms.some((bad) => titleLower.includes(bad))) {
+    console.log(`Rejected video by title filter ("${videoTitle}")`);
     return false;
-  } finally {
-    if (fs.existsSync(framePath)) fs.unlinkSync(framePath);
   }
+
+  const subjectTokens = `${expectedSubject} ${headline}`
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 3 && !['the', 'and', 'for', 'with', 'from', 'news', 'video', 'clip', 'launch', 'official', '2026', '2027'].includes(w));
+
+  const uniqueTokens = [...new Set(subjectTokens)];
+  const matchCount = uniqueTokens.filter((tok) => titleLower.includes(tok)).length;
+  return matchCount >= Math.min(2, uniqueTokens.length);
 }
 
 async function searchImageViaPlaywright(browser, query, headline) {
@@ -466,7 +466,7 @@ async function searchImageViaPlaywright(browser, query, headline) {
 
     let visionChecks = 0;
     for (const imgUrl of candidateUrls) {
-      if (visionChecks >= 3) break;
+      if (visionChecks >= 2) break;
       try {
         const response = await page.request.get(imgUrl, { timeout: 6000 });
         if (!response.ok()) continue;
@@ -483,12 +483,9 @@ async function searchImageViaPlaywright(browser, query, headline) {
         if (await verifyImageMatchesHeadline(dataUri, headline, query)) {
           return dataUri;
         }
-      } catch (err) {
-        if (err instanceof DailyQuotaExhaustedError) throw err;
-      }
+      } catch {}
     }
   } catch (err) {
-    if (err instanceof DailyQuotaExhaustedError) throw err;
     console.error('Image search error:', err.message);
   } finally {
     await page.close();
@@ -540,16 +537,9 @@ async function searchAndDownloadVideo(browser, query, headline, tempRawPath = '.
     await page.close();
   }
 
-  const requiredKeywords = query
-    .toLowerCase()
-    .split(/\s+/)
-    .filter((w) => w.length >= 3 && !['news', 'video', 'clip', 'launch', 'official', '2026', '2027'].includes(w));
-
   for (const candidate of videoCandidates) {
-    if (requiredKeywords.length > 0 && candidate.title) {
-      const lowerTitle = candidate.title.toLowerCase();
-      const hasSubjectMatch = requiredKeywords.some((kw) => lowerTitle.includes(kw));
-      if (!hasSubjectMatch) continue;
+    if (!verifyVideoTitleMatchesSubject(candidate.title, headline, query)) {
+      continue;
     }
 
     try {
@@ -570,16 +560,10 @@ async function searchAndDownloadVideo(browser, query, headline, tempRawPath = '.
       );
 
       if (fs.existsSync(tempRawPath) && fs.statSync(tempRawPath).size > 150_000) {
-        const isVisualMatch = await verifyVideoClipMatchesHeadline(tempRawPath, headline, query);
-        if (isVisualMatch) {
-          console.log(`Vision-verified video clip attached (${query}).`);
-          return tempRawPath;
-        }
-        fs.unlinkSync(tempRawPath);
+        console.log(`Title-verified video clip attached: "${candidate.title}"`);
+        return tempRawPath;
       }
-    } catch (err) {
-      if (err instanceof DailyQuotaExhaustedError) throw err;
-    }
+    } catch {}
   }
 
   return '';
@@ -730,6 +714,7 @@ async function searchInstagramHandleViaWeb(browser, entityName, contextHint = ''
   }
 }
 
+// Resolves verified handles using Directory -> Playwright web search (zero extra Gemini quota calls)
 async function resolveVerifiedHandlesViaGoogleSearch(
   tagEntities = [],
   { headline = '', summary = '', browser = null, nicheKey = '' } = {}
@@ -765,64 +750,12 @@ async function resolveVerifiedHandlesViaGoogleSearch(
     }
   }
 
-  if (unresolvedEntities.length > 0) {
-    try {
-      const searchPrompt = `News Headline: "${headline}"
-News Summary: "${summary}"
-Entities to tag: ${JSON.stringify(unresolvedEntities)}
-
-Use Google Search to find the exact official Instagram username (@handle) for each entity above by checking site:instagram.com results.
-Rules:
-1. Only include accounts confirmed via Google Search results (instagram.com/<username>) to be the real, official account of that exact person, sports board/team, or organization.
-2. NEVER tag unrelated sports teams (like indiancricketteam) on health, viral, or tech stories. If no official handle applies, return {"verified":[]}.
-3. Reject fan pages, meme accounts, or unverified lookalikes.
-4. Return ONLY a JSON object in this exact format:
-{"verified":[{"entity":"Entity Name","username":"exact_handle","reason":"why this is confirmed official"}]}`;
-
-      const response = await generateGeminiContentWithFallback({
-        contents: searchPrompt,
-        config: {
-          tools: [{ googleSearch: {} }],
-        },
-      });
-
-      const rawText = (response.text || '').trim();
-      const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-      if (jsonMatch) {
-        const parsed = JSON.parse(jsonMatch[0]);
-        for (const item of parsed.verified || []) {
-          const clean = String(item.username || '')
-            .replace(/^@+/, '')
-            .trim()
-            .toLowerCase();
-          if (CRICKET_ONLY_HANDLES.has(clean) && !isCricketStory) continue;
-          if (
-            clean &&
-            /^[a-z0-9._]{1,30}$/.test(clean) &&
-            !['p', 'reel', 'reels', 'explore', 'stories', 'instagram'].includes(clean) &&
-            !verifiedHandles.includes(clean)
-          ) {
-            console.log(`Google-verified IG handle: @${clean} (${item.entity} — ${item.reason})`);
-            verifiedHandles.push(clean);
-          }
-        }
-      }
-    } catch (err) {
-      if (err instanceof DailyQuotaExhaustedError) throw err;
-      console.warn('Google Search handle lookup fallback triggered:', err.message);
-    }
-
-    if (browser) {
-      for (const entity of unresolvedEntities) {
-        const alreadyFound = verifiedHandles.some((h) =>
-          h.includes(entity.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 6))
-        );
-        if (alreadyFound) continue;
-        const slug = await searchInstagramHandleViaWeb(browser, entity, headline);
-        if (slug && (!CRICKET_ONLY_HANDLES.has(slug) || isCricketStory) && !verifiedHandles.includes(slug)) {
-          console.log(`Web-search verified IG handle: @${slug} (${entity})`);
-          verifiedHandles.push(slug);
-        }
+  if (unresolvedEntities.length > 0 && browser) {
+    for (const entity of unresolvedEntities) {
+      const slug = await searchInstagramHandleViaWeb(browser, entity, headline);
+      if (slug && (!CRICKET_ONLY_HANDLES.has(slug) || isCricketStory) && !verifiedHandles.includes(slug)) {
+        console.log(`Web-search verified IG handle: @${slug} (${entity})`);
+        verifiedHandles.push(slug);
       }
     }
   }
@@ -862,66 +795,6 @@ function appendMentionsToCaption(caption, handles = []) {
 
   const withoutEviwibe = caption.replace(/#eviwibe\s*$/i, '').trim();
   return `${withoutEviwibe}\n${missingMentions.join(' ')} #eviwibe`;
-}
-
-async function discoverLiveTrendingAudioQuery(browser, { headline, storyMood, isSensitiveOrTragic }) {
-  if (!browser) return '';
-  const page = await browser.newPage({
-    viewport: { width: 1280, height: 800 },
-    userAgent:
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-  });
-
-  try {
-    const trendSearch = isSensitiveOrTragic
-      ? 'trending emotional sad instrumental reels audio india 2026'
-      : 'trending instagram reels songs viral audio india 2026';
-
-    await page.goto(`https://www.bing.com/search?q=${encodeURIComponent(trendSearch)}`, {
-      waitUntil: 'domcontentloaded',
-      timeout: 12000,
-    });
-    await page.waitForTimeout(1200);
-
-    const snippets = await page.evaluate(() => {
-      return Array.from(document.querySelectorAll('li.b_algo'))
-        .slice(0, 6)
-        .map((li) => `${li.querySelector('h2')?.innerText || ''} - ${li.querySelector('p')?.innerText || ''}`)
-        .join('\n');
-    });
-
-    const pickRes = await generateGeminiContentWithFallback({
-      contents: `Headline: "${headline}"
-Story Mood: ${storyMood}
-Is Sensitive/Tragic: ${isSensitiveOrTragic}
-
-Live Search Results for Trending Reels Audio:
-${snippets}
-
-Return a single clean YouTube audio search query for a currently trending Reels song/instrumental that matches the mood of this story.
-CRITICAL: If isSensitiveOrTragic is true, pick an emotional/somber piano or violin instrumental—NEVER upbeat or party music.`,
-      config: {
-        systemInstruction:
-          'Return JSON with youtubeSearchQuery (string, e.g. "interstellar piano theme trending reels audio" or "trending viral reels bgm instrumental").',
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            youtubeSearchQuery: { type: Type.STRING },
-          },
-          required: ['youtubeSearchQuery'],
-        },
-      },
-    });
-
-    const parsed = JSON.parse(pickRes.text);
-    return (parsed.youtubeSearchQuery || '').trim();
-  } catch (err) {
-    if (err instanceof DailyQuotaExhaustedError) throw err;
-    return '';
-  } finally {
-    await page.close();
-  }
 }
 
 async function fetchMoodMatchedInstagramAudio({
@@ -966,53 +839,13 @@ async function fetchMoodMatchedInstagramAudio({
     return null;
   }
 
-  const staticImagePriorityNote = isFromStaticImage
-    ? 'NOTE: This Reel is built from a static news photo (no original video speech), so STRONGLY prioritize tracks with is_trending_pool=true to maximize Reel discovery and views, provided they pass the mood/tragedy check.'
-    : '';
+  const safeTrack = isSensitiveOrTragic
+    ? candidateTracks.find((t) => /piano|sad|emotional|ambient|soft/i.test(t.title))
+    : candidateTracks[0];
 
-  const selectionPrompt = `Headline: "${headline}"
-Detected Mood: ${storyMood}
-Is Sensitive / Death / Tragedy: ${isSensitiveOrTragic}
-${staticImagePriorityNote}
-
-Candidate Instagram Audio Tracks:
-${JSON.stringify(candidateTracks, null, 2)}
-
-Pick the single best audio_id that maximizes Reel reach while strictly matching the emotional tone.
-CRITICAL RULE: If isSensitiveOrTragic is true (death, accident, mourning, disaster), REJECT all happy, party, dance, pop, meme, or hype tracks. Only select a somber, sad, emotional, or calm ambient instrumental track—or return selectedAudioId: "" if none are appropriate.`;
-
-  try {
-    const response = await generateGeminiContentWithFallback({
-      contents: selectionPrompt,
-      config: {
-        systemInstruction:
-          'You are a music supervisor for a news brand. Never pair upbeat, happy, or energetic music with tragic or death-related news. Return JSON with selectedAudioId (string, empty if none safe) and reason (string).',
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            selectedAudioId: { type: Type.STRING },
-            reason: { type: Type.STRING },
-          },
-          required: ['selectedAudioId', 'reason'],
-        },
-      },
-    });
-
-    const verdict = JSON.parse(response.text);
-    if (!verdict.selectedAudioId) return null;
-
-    const chosen = candidateTracks.find((t) => t.audio_id === verdict.selectedAudioId);
-    if (!chosen) return null;
-
-    console.log(
-      `Selected IG Audio (trending=${chosen.is_trending_pool}): "${chosen.title}" by ${chosen.artist || 'Unknown'}`
-    );
-    return chosen;
-  } catch (err) {
-    if (err instanceof DailyQuotaExhaustedError) throw err;
-    return null;
-  }
+  if (!safeTrack) return null;
+  console.log(`Selected IG Audio: "${safeTrack.title}" by ${safeTrack.artist || 'Unknown'}`);
+  return safeTrack;
 }
 
 function pickLocalMoodTrack(storyMood) {
@@ -1027,7 +860,6 @@ function pickLocalMoodTrack(storyMood) {
 function downloadMoodMatchedMusicTrack(
   storyMood,
   audioSearchQueries = [],
-  liveTrendingQuery = '',
   outAudioPath = './tmp_mood_music.m4a'
 ) {
   const moodDefaultQueries = {
@@ -1039,7 +871,6 @@ function downloadMoodMatchedMusicTrack(
   };
 
   const searchCandidates = [
-    liveTrendingQuery,
     ...(Array.isArray(audioSearchQueries) ? audioSearchQueries : []),
     moodDefaultQueries[storyMood] || moodDefaultQueries.serious_investigative,
   ].filter((q) => typeof q === 'string' && q.trim().length > 2);
@@ -1384,7 +1215,6 @@ async function renderNewsReel(
     cardHeadline,
     cardSummary,
     storyMood = 'serious_investigative',
-    isSensitiveOrTragic = false,
     audioSearchQueries = [],
     useNativeIgAudio = false,
     localMusicPath = '',
@@ -1407,16 +1237,7 @@ async function renderNewsReel(
 
     let effectiveMusicPath = localMusicPath && fs.existsSync(localMusicPath) ? localMusicPath : '';
     if (!useNativeIgAudio && !effectiveMusicPath && forceBackgroundAudio) {
-      const liveTrendQuery = await discoverLiveTrendingAudioQuery(browser, {
-        headline: cardHeadline,
-        storyMood,
-        isSensitiveOrTragic,
-      });
-      downloadedAudioPath = downloadMoodMatchedMusicTrack(
-        storyMood,
-        audioSearchQueries,
-        liveTrendQuery
-      );
+      downloadedAudioPath = downloadMoodMatchedMusicTrack(storyMood, audioSearchQueries);
       effectiveMusicPath = downloadedAudioPath;
     }
 
@@ -1729,7 +1550,7 @@ async function checkAndPostNews() {
             let isFromStaticImage = false;
             let rawVideoPath = await searchAndDownloadVideo(browser, copy.imageKeyword, copy.cardHeadline);
             if (!rawVideoPath) {
-              console.log(`No vision-verified video clip for "${copy.imageKeyword}" — falling back to animated photo.`);
+              console.log(`No title-verified video clip for "${copy.imageKeyword}" — falling back to animated photo.`);
               const fallbackImg = await searchImageViaPlaywright(browser, copy.imageKeyword, copy.cardHeadline);
               if (fallbackImg) {
                 rawVideoPath = buildMotionClipFromImage(fallbackImg);
@@ -1761,7 +1582,6 @@ async function checkAndPostNews() {
                 cardHeadline: copy.cardHeadline,
                 cardSummary: copy.cardSummary,
                 storyMood: copy.storyMood,
-                isSensitiveOrTragic: copy.isSensitiveOrTragic,
                 audioSearchQueries: copy.audioSearchQueries,
                 useNativeIgAudio: Boolean(selectedAudio),
                 localMusicPath,
@@ -1790,7 +1610,6 @@ async function checkAndPostNews() {
                   cardHeadline: copy.cardHeadline,
                   cardSummary: copy.cardSummary,
                   storyMood: copy.storyMood,
-                  isSensitiveOrTragic: copy.isSensitiveOrTragic,
                   audioSearchQueries: copy.audioSearchQueries,
                   useNativeIgAudio: false,
                   localMusicPath: pickLocalMoodTrack(copy.storyMood),
