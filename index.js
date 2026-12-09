@@ -20,7 +20,14 @@ const parser = new Parser({
   timeout: 15000,
 });
 
-const ai = new GoogleGenAI({ apiKey: (process.env.GEMINI_API_KEY || '').trim() });
+const defaultKey = (process.env.GEMINI_API_KEY || '').trim();
+const reelsKey = (process.env.GEMINI_REELS_API_KEY || '').trim();
+const isReelRun = process.argv.some((a) => a.toLowerCase() === '--mode=reel');
+
+const primaryApiKey = isReelRun && reelsKey ? reelsKey : defaultKey;
+const backupApiKey = isReelRun && reelsKey && defaultKey && reelsKey !== defaultKey ? defaultKey : '';
+let activeApiKey = primaryApiKey;
+let ai = new GoogleGenAI({ apiKey: activeApiKey });
 const GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.6-flash'];
 const exhaustedDailyModels = new Set();
 
@@ -82,7 +89,7 @@ const CRICKET_ONLY_HANDLES = new Set([
   'afghanistancricketboard',
 ]);
 
-// Explicit organization/person names onlyâ€”never bare country names like "india"
+// Explicit organization/person names onlyÃ¢â‚¬â€never bare country names like "india"
 const ENTITY_TO_VERIFIED_HANDLE = {
   icc: 'icc',
   'international cricket council': 'icc',
@@ -227,6 +234,13 @@ async function generateGeminiContentWithFallback(params) {
   }
 
   if (exhaustedDailyModels.size >= GEMINI_MODELS.length) {
+    if (backupApiKey && activeApiKey !== backupApiKey) {
+      console.warn('Primary Gemini key daily quota exhausted — switching to backup API key.');
+      activeApiKey = backupApiKey;
+      ai = new GoogleGenAI({ apiKey: activeApiKey });
+      exhaustedDailyModels.clear();
+      return await generateGeminiContentWithFallback(params);
+    }
     throw new DailyQuotaExhaustedError('All Gemini models have exhausted their daily free-tier quota.');
   }
   throw lastErr;
@@ -656,7 +670,7 @@ Details: ${snippet}`,
         '5) storyMood: one of ["tragic_somber", "serious_investigative", "dramatic_tense", "tech_futuristic", "hype_celebratory"], ' +
         '6) isSensitiveOrTragic: true if the news involves death, mourning, injury, tragedy, war, or disaster; otherwise false, ' +
         '7) audioSearchQueries: 2 short trending Instagram Reels music search phrases matching storyMood, ' +
-        '8) tagEntities: up to 4 exact real-world names of specific people, cricket boards/leagues (ONLY for cricket news), or companies/health agencies (e.g. "WHO", "ICMR", "Samsung India") directly featured in the story. Return [] if no specific organization or public figure should be taggedâ€”never output bare country names like "India", and ' +
+        '8) tagEntities: up to 4 exact real-world names of specific people, cricket boards/leagues (ONLY for cricket news), or companies/health agencies (e.g. "WHO", "ICMR", "Samsung India") directly featured in the story. Return [] if no specific organization or public figure should be taggedÃ¢â‚¬â€never output bare country names like "India", and ' +
         '9) locationQuery: primary country, city, or stadium name related to the story for Instagram location tagging (e.g. "India", "Cape Town", "Mumbai", "Bengaluru"), or "" if none applies.',
       responseMimeType: 'application/json',
       responseSchema: {
@@ -705,7 +719,7 @@ Details: ${snippet}`,
   return data;
   } catch (err) {
     if (err instanceof DailyQuotaExhaustedError) {
-      console.warn('Gemini daily quota exhausted — using fallback copy generator so Reel/Post still publishes.');
+      console.warn('Gemini daily quota exhausted â€” using fallback copy generator so Reel/Post still publishes.');
       return buildFallbackNewsCopy(title, snippet, niche);
     }
     throw err;
@@ -1583,7 +1597,7 @@ async function checkAndPostNews() {
           });
           if (isIplStory(item.title, item.contentSnippet, feedSource.niche)) {
             verifiedHandles = [...new Set([...ALL_IPL_TEAM_HANDLES, ...verifiedHandles])];
-            console.log('IPL story detected â€” tagging @iplt20, @bcci, and all 10 IPL franchises.');
+            console.log('IPL story detected Ã¢â‚¬â€ tagging @iplt20, @bcci, and all 10 IPL franchises.');
           }
 
           const locationId = await resolveInstagramLocationId(copy.locationQuery);
@@ -1599,7 +1613,7 @@ async function checkAndPostNews() {
             let isFromStaticImage = false;
             let rawVideoPath = await searchAndDownloadVideo(browser, copy.imageKeyword, copy.cardHeadline);
             if (!rawVideoPath) {
-              console.log(`No title-verified video clip for "${copy.imageKeyword}" â€” falling back to animated photo.`);
+              console.log(`No title-verified video clip for "${copy.imageKeyword}" Ã¢â‚¬â€ falling back to animated photo.`);
               const fallbackImg = await searchImageViaPlaywright(browser, copy.imageKeyword, copy.cardHeadline);
               if (fallbackImg) {
                 rawVideoPath = buildMotionClipFromImage(fallbackImg);
@@ -1607,7 +1621,7 @@ async function checkAndPostNews() {
               }
             }
             if (!rawVideoPath) {
-              console.log(`No usable video or verified photo for "${copy.imageKeyword}" â€” skipping.`);
+              console.log(`No usable video or verified photo for "${copy.imageKeyword}" Ã¢â‚¬â€ skipping.`);
               continue;
             }
 
@@ -1690,7 +1704,7 @@ async function checkAndPostNews() {
             );
 
             if (!articleImageBase64) {
-              console.log(`No vision-verified photo for "${copy.imageKeyword}" â€” skipping.`);
+              console.log(`No vision-verified photo for "${copy.imageKeyword}" Ã¢â‚¬â€ skipping.`);
               continue;
             }
             console.log(`Vision-verified photo attached (${copy.imageKeyword}).`);
