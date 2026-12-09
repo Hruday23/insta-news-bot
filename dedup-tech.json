@@ -735,5 +735,84 @@
       "wrong"
     ],
     "posted_at": "2026-12-09T12:04:13.314996+00:00"
+  },
+  {
+    "title": "RingConn Is Selling a Special Edition Lord of the Rings Smart Ring - Gizmodo",
+    "canonical_url": "https://news.google.com/rss/articles/cbmiakfvx3lxtfbulwgxbwzywgyzn3rsdehfognoqzv2n2rpwfr0dxdrsm45rs0zmhnxbmrjv0zazwjistzzsjzqdgvjd0rounl5dzbtohfpem9csw1iadrxwmvteelulwm3wuo2ek1ennjlsve",
+    "norm_title": "ringconn selling special edition lord rings smart ring",
+    "fingerprint": "7d837382d9bc1e29",
+    "title_tokens": [
+      "edition",
+      "lord",
+      "ring",
+      "ringconn",
+      "rings",
+      "selling",
+      "smart",
+      "special"
+    ],
+    "tokens": [
+      "book",
+      "edition",
+      "gizmodo",
+      "hmm",
+      "just",
+      "kottke",
+      "lord",
+      "one",
+      "org",
+      "ring",
+      "ringconn",
+      "rings",
+      "selling",
+      "smart",
+      "so",
+      "special",
+      "thing",
+      "uh",
+      "yeah"
+    ],
+    "posted_at": "2026-12-09T14:43:16.385682+00:00"
+  },
+  {
+    "title": "AI is slipping beyond our controls: Microsoft's Brad Smith as he warns of AI developing a language humans can't decode - HT Tech",
+    "canonical_url": "https://news.google.com/rss/articles/cbmiggjbvv95cuxoltdrzkphemz6zzhkrew0uendmlpwrmfidhplwu5fdm40mvq2u0ttalhmwmh1wwljdu1gtnreqwtjexlsbgvjq1m2cli4tlqxvkcwbgtcswz0yxzfq3qzc3hkczflthvralltwkdgvzbycm80bkd2umu4wfk3egvic0dqdk15tjjnnenxzzlgqurnclbuahnmnthhazhtlwlcthfsznfjcjy5muxpy0rhm0f1ntb3sk9hzgh4su5nvjc3s3rcx0pndxdutnhisdc5dxuwrjrluluytkxyu0lpodrdm2zkzw9jwmzwrfrirtdsafi1ck15cvbsywhxzlc2bwc",
+    "norm_title": "ai slipping beyond our controls microsoft brad smith warns ai developing language humans can decode",
+    "fingerprint": "2c948a9ce812efc2",
+    "title_tokens": [
+      "ai",
+      "beyond",
+      "brad",
+      "can",
+      "controls",
+      "decode",
+      "developing",
+      "humans",
+      "language",
+      "microsoft",
+      "our",
+      "slipping",
+      "smith",
+      "warns"
+    ],
+    "tokens": [
+      "ai",
+      "beyond",
+      "brad",
+      "can",
+      "controls",
+      "decode",
+      "developing",
+      "ht",
+      "humans",
+      "language",
+      "microsoft",
+      "our",
+      "slipping",
+      "smith",
+      "tech",
+      "warns"
+    ],
+    "posted_at": "2026-12-09T15:43:20.825679+00:00"
   }
 ]
