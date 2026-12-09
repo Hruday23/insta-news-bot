@@ -378,6 +378,26 @@ function findReelTemplateFile() {
   throw new Error('Missing ReelTemplate.png in project root');
 }
 
+// Checks whether a downloaded video file actually contains an audio stream
+function videoHasAudioStream(videoPath) {
+  try {
+    const out = execFileSync(
+      'ffprobe',
+      [
+        '-v', 'error',
+        '-select_streams', 'a',
+        '-show_entries', 'stream=codec_type',
+        '-of', 'default=noprint_wrappers=1:nokey=1',
+        videoPath,
+      ],
+      { encoding: 'utf-8', timeout: 10000 }
+    );
+    return out.trim().includes('audio');
+  } catch {
+    return false;
+  }
+}
+
 async function isValidDecodedImage(page, dataUri) {
   if (!dataUri || !dataUri.startsWith('data:image/')) return false;
   return await page.evaluate(async (src) => {
@@ -652,9 +672,7 @@ function buildFallbackNewsCopy(title, snippet, niche) {
     caption: `${cleanTitle}. What are your thoughts on this update? ${nicheTags} #eviwibe`,
     storyMood: isTragic ? 'tragic_somber' : 'serious_investigative',
     isSensitiveOrTragic: isTragic,
-    audioSearchQueries: isTragic
-      ? ['sad emotional piano instrumental trending reels audio']
-      : ['trending viral reels bgm instrumental 2026'],
+    audioSearchQueries: [],
     tagEntities: [],
     locationQuery: 'India',
   };
@@ -865,174 +883,44 @@ function appendMentionsToCaption(caption, handles = []) {
   return `${withoutEviwibe}\n${missingMentions.join(' ')} #eviwibe`;
 }
 
-async function fetchMoodMatchedInstagramAudio({
-  headline,
-  storyMood,
-  isSensitiveOrTragic,
-  audioSearchQueries = [],
-  isFromStaticImage = false,
-}) {
+// Fetches the #1 top trending track from Instagram's official Audio API (music & original_sound) — strictly no royalty-free fallbacks
+async function fetchTopTrendingInstagramAudio() {
   const igUserId = (process.env.IG_USER_ID || '').trim();
   const token = (process.env.IG_ACCESS_TOKEN || '').trim();
 
-  const trendingTracks = [];
-  const moodTracks = [];
-  const queriesToRun = [null, ...audioSearchQueries.slice(0, 2)];
-
-  for (const q of queriesToRun) {
+  for (const audioType of ['music', 'original_sound']) {
     try {
       const url = new URL(`https://graph.facebook.com/${GRAPH_VERSION}/${igUserId}/ig_audio`);
+      url.searchParams.set('audio_type', audioType);
+      url.searchParams.set('limit', '10');
       url.searchParams.set('access_token', token);
-      url.searchParams.set('limit', '25');
-      if (q) url.searchParams.set('search_query', q);
 
       const res = await fetch(url.toString());
       const json = await res.json();
-      if (Array.isArray(json.data)) {
-        for (const track of json.data) {
-          if (!track.audio_id) continue;
-          const item = {
-            audio_id: track.audio_id,
-            title: track.title || '',
-            artist: track.artist_name || track.ig_username || '',
-            audio_type: track.audio_type || 'music',
-            is_trending_pool: q === null,
-          };
-          if (q === null) {
-            if (!trendingTracks.some((t) => t.audio_id === item.audio_id)) trendingTracks.push(item);
-          } else if (!moodTracks.some((t) => t.audio_id === item.audio_id)) {
-            moodTracks.push(item);
-          }
-        }
+
+      if (json.error) {
+        console.warn(`ig_audio (${audioType}) API notice: ${json.error.message}`);
+        continue;
       }
-    } catch {}
-  }
 
-  if (trendingTracks.length === 0 && moodTracks.length === 0) {
-    return null;
-  }
-
-  if (isSensitiveOrTragic) {
-    const allSafe = [...moodTracks, ...trendingTracks].filter((t) =>
-      /piano|sad|emotional|ambient|soft|violin|instrumental/i.test(t.title)
-    );
-    if (allSafe.length > 0) {
-      const chosen = allSafe[Math.floor(Math.random() * allSafe.length)];
-      console.log(`Selected mood-safe IG Audio: "${chosen.title}" by ${chosen.artist || 'Unknown'}`);
-      return chosen;
+      if (Array.isArray(json.data) && json.data.length > 0 && json.data[0].audio_id) {
+        const topTrack = json.data[0];
+        console.log(
+          `Selected #1 top trending Instagram audio (${audioType}): "${topTrack.title || 'Trending Sound'}" by ${topTrack.display_artist || topTrack.ig_username || 'Instagram'} (audio_id=${topTrack.audio_id})`
+        );
+        return {
+          audio_id: topTrack.audio_id,
+          title: topTrack.title || '',
+          artist: topTrack.display_artist || topTrack.ig_username || '',
+          audio_type: audioType,
+        };
+      }
+    } catch (err) {
+      console.warn(`ig_audio (${audioType}) fetch error: ${err.message}`);
     }
-    return null;
-  }
-
-  if (moodTracks.length > 0) {
-    const chosen = moodTracks[Math.floor(Math.random() * moodTracks.length)];
-    console.log(`Selected mood-matched IG Audio: "${chosen.title}" by ${chosen.artist || 'Unknown'}`);
-    return chosen;
-  }
-
-  if (trendingTracks.length > 0) {
-    const topPool = trendingTracks.slice(0, 10);
-    const randomTrending = topPool[Math.floor(Math.random() * topPool.length)];
-    console.log(`No mood match — selected random top trending IG Audio: "${randomTrending.title}" by ${randomTrending.artist || 'Unknown'}`);
-    return randomTrending;
   }
 
   return null;
-}
-
-function pickLocalMoodTrack(storyMood) {
-  const dir = path.join(__dirname, 'assets', 'music', storyMood);
-  if (!fs.existsSync(dir)) return '';
-  const files = fs.readdirSync(dir).filter((f) => /\.(mp3|m4a|wav)$/i.test(f));
-  if (files.length === 0) return '';
-  const chosen = files[Math.floor(Math.random() * files.length)];
-  return path.join(dir, chosen);
-}
-
-async function downloadMoodMatchedMusicTrack(
-  storyMood,
-  audioSearchQueries = [],
-  outAudioPath = './tmp_mood_music.mp3'
-) {
-  const moodKeywords = {
-    tragic_somber: 'sad piano instrumental',
-    serious_investigative: 'cinematic ambient instrumental',
-    dramatic_tense: 'epic suspense cinematic',
-    tech_futuristic: 'electronic synth ambient beat',
-    hype_celebratory: 'upbeat energetic instrumental beat',
-  };
-
-  const queriesToTry = [
-    moodKeywords[storyMood] || moodKeywords.serious_investigative,
-    'popular trending instrumental beat music',
-  ];
-
-  for (let idx = 0; idx < queriesToTry.length; idx++) {
-    const query = queriesToTry[idx];
-    try {
-      const searchUrl = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(
-        `mediatype:(audio) AND format:(MP3) AND (${query})`
-      )}&fl[]=identifier&rows=12&page=1&output=json`;
-      const res = await fetch(searchUrl);
-      const json = await res.json();
-      const docs = (json?.response?.docs || []).sort(() => Math.random() - 0.5);
-
-      for (const doc of docs.slice(0, 5)) {
-        if (!doc.identifier) continue;
-        const metaRes = await fetch(`https://archive.org/metadata/${encodeURIComponent(doc.identifier)}/files`);
-        const metaJson = await metaRes.json();
-        const mp3File = (metaJson?.result || []).find(
-          (f) => f.name && f.name.toLowerCase().endsWith('.mp3') && Number(f.size || 0) > 120000 && Number(f.size || 0) < 15000000
-        );
-        if (!mp3File) continue;
-
-        const fileUrl = `https://archive.org/download/${encodeURIComponent(doc.identifier)}/${encodeURIComponent(mp3File.name)}`;
-        const audioRes = await fetch(fileUrl);
-        if (!audioRes.ok) continue;
-        const buf = Buffer.from(await audioRes.arrayBuffer());
-        if (buf.length > 40000) {
-          fs.writeFileSync(outAudioPath, buf);
-          const label = idx === 0 ? `mood track (${storyMood})` : 'random trending instrumental fallback';
-          console.log(`Attached ${label}: ${mp3File.name}`);
-          return outAudioPath;
-        }
-      }
-    } catch (err) {
-      console.warn(`Archive.org audio search (${query}) notice:`, err.message);
-    }
-  }
-
-  try {
-    if (fs.existsSync(outAudioPath)) fs.unlinkSync(outAudioPath);
-    const freqs =
-      storyMood === 'tragic_somber'
-        ? '220:261.63:329.63'
-        : storyMood === 'hype_celebratory' || storyMood === 'tech_futuristic'
-        ? '261.63:329.63:392.00'
-        : '196.00:246.94:293.66';
-
-    execFileSync(
-      'ffmpeg',
-      [
-        '-y',
-        '-f', 'lavfi',
-        '-i', `aevalsrc='0.14*sin(2*PI*${freqs.split(':')[0]}*t)+0.10*sin(2*PI*${freqs.split(':')[1]}*t)+0.08*sin(2*PI*${freqs.split(':')[2]}*t)':s=44100:d=15`,
-        '-af', 'lowpass=f=950,aecho=0.8:0.88:60:0.4',
-        '-c:a', 'libmp3lame',
-        '-b:a', '128k',
-        outAudioPath,
-      ],
-      { stdio: 'ignore', timeout: 20000 }
-    );
-    if (fs.existsSync(outAudioPath) && fs.statSync(outAudioPath).size > 10000) {
-      console.log(`Generated clean FFmpeg background audio bed (${storyMood}) — story will not be skipped.`);
-      return outAudioPath;
-    }
-  } catch (err) {
-    console.warn('FFmpeg fallback audio notice:', err.message);
-  }
-
-  return '';
 }
 
 async function renderTransparentReelGraphicsPng(
@@ -1344,11 +1232,7 @@ async function renderNewsReel(
     rawVideoPath,
     cardHeadline,
     cardSummary,
-    storyMood = 'serious_investigative',
-    audioSearchQueries = [],
     useNativeIgAudio = false,
-    localMusicPath = '',
-    forceBackgroundAudio = false,
   },
   outputPath
 ) {
@@ -1356,7 +1240,6 @@ async function renderNewsReel(
     cardHeadline,
     cardSummary,
   });
-  let downloadedAudioPath = '';
 
   try {
     const videoFilter = [
@@ -1365,29 +1248,20 @@ async function renderNewsReel(
       `[bg][tpl]overlay=0:0[outv]`,
     ].join(';');
 
-    let effectiveMusicPath = localMusicPath && fs.existsSync(localMusicPath) ? localMusicPath : '';
-    if (!useNativeIgAudio && !effectiveMusicPath && forceBackgroundAudio) {
-      downloadedAudioPath = await downloadMoodMatchedMusicTrack(storyMood, audioSearchQueries);
-      effectiveMusicPath = downloadedAudioPath;
-    }
+    const ffmpegArgs = [
+      '-y',
+      '-i', rawVideoPath,
+      '-i', overlayPng,
+      '-filter_complex', videoFilter,
+      '-map', '[outv]',
+    ];
 
-    if (forceBackgroundAudio && !useNativeIgAudio && !effectiveMusicPath) {
-      console.warn('Proceeding with Reel upload without external audio track so story is not lost.');
-    }
-
-    const ffmpegArgs = ['-y', '-i', rawVideoPath, '-i', overlayPng];
-
-    if (!useNativeIgAudio && effectiveMusicPath) {
-      ffmpegArgs.push('-stream_loop', '-1', '-i', effectiveMusicPath);
-      const fullFilter = `${videoFilter};[2:a]volume=0.45,afade=t=in:st=0:d=0.6,afade=t=out:st=12.5:d=1.5[outa]`;
-      ffmpegArgs.push('-filter_complex', fullFilter, '-map', '[outv]', '-map', '[outa]');
+    if (useNativeIgAudio) {
+      // Strip any local audio so Instagram attaches the #1 top trending IG audio cleanly
+      ffmpegArgs.push('-an');
     } else {
-      ffmpegArgs.push('-filter_complex', videoFilter, '-map', '[outv]');
-      if (useNativeIgAudio) {
-        ffmpegArgs.push('-an');
-      } else {
-        ffmpegArgs.push('-map', '0:a?');
-      }
+      // Keep the real video's own spoken/event audio track
+      ffmpegArgs.push('-map', '0:a', '-c:a', 'aac', '-b:a', '128k');
     }
 
     ffmpegArgs.push(
@@ -1396,7 +1270,6 @@ async function renderNewsReel(
       '-preset', 'fast',
       '-crf', '22',
       '-pix_fmt', 'yuv420p',
-      ...(useNativeIgAudio ? [] : ['-c:a', 'aac', '-b:a', '128k']),
       '-movflags', '+faststart',
       outputPath
     );
@@ -1404,7 +1277,6 @@ async function renderNewsReel(
     execFileSync('ffmpeg', ffmpegArgs, { stdio: 'inherit', timeout: 60000 });
   } finally {
     if (fs.existsSync(overlayPng)) fs.unlinkSync(overlayPng);
-    if (downloadedAudioPath && fs.existsSync(downloadedAudioPath)) fs.unlinkSync(downloadedAudioPath);
   }
 }
 
@@ -1581,7 +1453,7 @@ async function publishReelToInstagram(
   const createData = await createContainerWithSmartUserTags(igUserId, token, basePayload, reelUserTags);
 
   if (!createData.id && basePayload.audio_configuration) {
-    return { id: null, audioRejected: true, error: JSON.stringify(createData) };
+    throw new Error(`Instagram rejected trending audio_configuration (strict no-fallback rule): ${JSON.stringify(createData)}`);
   }
 
   if (!createData.id) {
@@ -1606,7 +1478,7 @@ async function publishReelToInstagram(
     throw new Error(`Reel publish failed: ${JSON.stringify(publishData)}`);
   }
 
-  return { id: publishData.id, audioRejected: false };
+  return publishData.id;
 }
 
 async function checkAndPostNews() {
@@ -1692,18 +1564,17 @@ async function checkAndPostNews() {
               continue;
             }
 
-            const selectedAudio = isFromStaticImage
-              ? await fetchMoodMatchedInstagramAudio({
-                  headline: copy.cardHeadline,
-                  storyMood: copy.storyMood,
-                  isSensitiveOrTragic: copy.isSensitiveOrTragic,
-                  audioSearchQueries: copy.audioSearchQueries,
-                  isFromStaticImage: true,
-                })
-              : null;
+            const hasAudioTrack = !isFromStaticImage && videoHasAudioStream(rawVideoPath);
+            const needsTrendingIgAudio = isFromStaticImage || !hasAudioTrack;
 
-            const localMusicPath =
-              isFromStaticImage && !selectedAudio ? pickLocalMoodTrack(copy.storyMood) : '';
+            let selectedAudio = null;
+            if (needsTrendingIgAudio) {
+              selectedAudio = await fetchTopTrendingInstagramAudio();
+              if (!selectedAudio) {
+                if (fs.existsSync(rawVideoPath)) fs.unlinkSync(rawVideoPath);
+                throw new Error('Top trending Instagram audio unavailable from ig_audio API — skipping Reel (no royalty-free or silent fallback).');
+              }
+            }
 
             await renderNewsReel(
               browser,
@@ -1711,58 +1582,25 @@ async function checkAndPostNews() {
                 rawVideoPath,
                 cardHeadline: copy.cardHeadline,
                 cardSummary: copy.cardSummary,
-                storyMood: copy.storyMood,
-                audioSearchQueries: copy.audioSearchQueries,
-                useNativeIgAudio: Boolean(selectedAudio),
-                localMusicPath,
-                forceBackgroundAudio: isFromStaticImage,
+                useNativeIgAudio: needsTrendingIgAudio,
               },
               LOCAL_MP4
             );
 
-            let { url, publicId } = await uploadVideoToPublicUrl(LOCAL_MP4);
-            let publishResult = await publishReelToInstagram(
-              url,
-              finalCaption,
-              selectedAudio,
-              locationId,
-              verifiedHandles
-            );
-
-            if (publishResult.audioRejected) {
-              console.warn('IG rejected external audio_id; re-rendering Reel with mood-matched trending music:', publishResult.error);
-              await cloudinary.uploader.destroy(publicId, { resource_type: 'video' });
-
-              await renderNewsReel(
-                browser,
-                {
-                  rawVideoPath,
-                  cardHeadline: copy.cardHeadline,
-                  cardSummary: copy.cardSummary,
-                  storyMood: copy.storyMood,
-                  audioSearchQueries: copy.audioSearchQueries,
-                  useNativeIgAudio: false,
-                  localMusicPath: pickLocalMoodTrack(copy.storyMood),
-                  forceBackgroundAudio: true,
-                },
-                LOCAL_MP4
-              );
-
-              ({ url, publicId } = await uploadVideoToPublicUrl(LOCAL_MP4));
-              publishResult = await publishReelToInstagram(
+            const { url, publicId } = await uploadVideoToPublicUrl(LOCAL_MP4);
+            try {
+              mediaId = await publishReelToInstagram(
                 url,
                 finalCaption,
-                null,
+                selectedAudio,
                 locationId,
                 verifiedHandles
               );
+            } finally {
+              if (fs.existsSync(rawVideoPath)) fs.unlinkSync(rawVideoPath);
+              if (fs.existsSync(LOCAL_MP4)) fs.unlinkSync(LOCAL_MP4);
+              await cloudinary.uploader.destroy(publicId, { resource_type: 'video' });
             }
-
-            mediaId = publishResult.id;
-
-            if (fs.existsSync(rawVideoPath)) fs.unlinkSync(rawVideoPath);
-            if (fs.existsSync(LOCAL_MP4)) fs.unlinkSync(LOCAL_MP4);
-            await cloudinary.uploader.destroy(publicId, { resource_type: 'video' });
           } else {
             const articleImageBase64 = await searchImageViaPlaywright(
               browser,
