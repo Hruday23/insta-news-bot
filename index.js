@@ -28,6 +28,7 @@ const primaryApiKey = isReelRun && reelsKey ? reelsKey : defaultKey;
 const backupApiKey = isReelRun && reelsKey && defaultKey && reelsKey !== defaultKey ? defaultKey : '';
 let activeApiKey = primaryApiKey;
 let ai = new GoogleGenAI({ apiKey: activeApiKey });
+
 const GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.6-flash'];
 const exhaustedDailyModels = new Set();
 
@@ -89,7 +90,6 @@ const CRICKET_ONLY_HANDLES = new Set([
   'afghanistancricketboard',
 ]);
 
-// Explicit organization/person names onlyÃ¢â‚¬â€never bare country names like "india"
 const ENTITY_TO_VERIFIED_HANDLE = {
   icc: 'icc',
   'international cricket council': 'icc',
@@ -117,6 +117,7 @@ const ENTITY_TO_VERIFIED_HANDLE = {
   'xiaomi india': 'xiaomiindia',
   google: 'google',
   'google india': 'googleindia',
+  fitbit: 'fitbit',
   oneplus: 'oneplus',
   'oneplus india': 'oneplus_india',
   realme: 'realmeindia',
@@ -200,6 +201,13 @@ async function generateGeminiContentWithFallback(params) {
   let lastErr;
   const availableModels = GEMINI_MODELS.filter((m) => !exhaustedDailyModels.has(m));
   if (availableModels.length === 0) {
+    if (backupApiKey && activeApiKey !== backupApiKey) {
+      console.warn('Primary Gemini key daily quota exhausted — switching to backup API key.');
+      activeApiKey = backupApiKey;
+      ai = new GoogleGenAI({ apiKey: activeApiKey });
+      exhaustedDailyModels.clear();
+      return await generateGeminiContentWithFallback(params);
+    }
     throw new DailyQuotaExhaustedError('All Gemini models have exhausted their daily free-tier quota.');
   }
 
@@ -427,7 +435,6 @@ Does this image accurately match the headline and show the expected subject (not
   }
 }
 
-// Zero-quota video relevance filter: verifies the video title matches the core subject and rejects unrelated lifestyle/food/meme clips
 function verifyVideoTitleMatchesSubject(videoTitle = '', headline = '', expectedSubject = '') {
   const titleLower = videoTitle.toLowerCase();
   if (!titleLower) return false;
@@ -613,7 +620,6 @@ function buildMotionClipFromImage(dataUri, tempRawPath = './raw_clip.mp4') {
   }
 }
 
-// Fallback copy generator used only when Gemini's daily free-tier quota is exhausted so Reels & Posts still publish
 function buildFallbackNewsCopy(title, snippet, niche) {
   const cleanTitle = (title || 'Breaking News Update').replace(/\s+-\s+[^-]+$/, '').trim();
   const words = cleanTitle.split(/\s+/);
@@ -657,69 +663,69 @@ function buildFallbackNewsCopy(title, snippet, niche) {
 async function generateNewsCopy(title, snippet, niche) {
   try {
     const response = await generateGeminiContentWithFallback({
-    contents: `Turn this ${niche} news into a high-engagement Instagram post.
+      contents: `Turn this ${niche} news into a high-engagement Instagram post.
 Article Title: ${title}
 Details: ${snippet}`,
-    config: {
-      systemInstruction:
-        'You run a viral Indian Tech, Upcoming IPL 2027 & International Cricket, and Trending India Instagram page. Never frame old 2026 IPL match results as breaking news. Carefully evaluate the emotional tone of the story (especially deaths, accidents, illness, grief, crime, or disasters). Return strict JSON with: ' +
-        '1) cardHeadline: bold punchy headline (max 9 words, no emojis), ' +
-        '2) cardSummary: informative 2-3 sentence news summary (24 to 30 words) for the graphic card, ' +
-        '3) imageKeyword: exact primary person/product/event name + 1 context word (never vague team-only queries), ' +
-        '4) caption: engaging 2-sentence Instagram caption ending with a respectful, appropriate comment prompt, followed by 4 niche hashtags plus #eviwibe, ' +
-        '5) storyMood: one of ["tragic_somber", "serious_investigative", "dramatic_tense", "tech_futuristic", "hype_celebratory"], ' +
-        '6) isSensitiveOrTragic: true if the news involves death, mourning, injury, tragedy, war, or disaster; otherwise false, ' +
-        '7) audioSearchQueries: 2 short trending Instagram Reels music search phrases matching storyMood, ' +
-        '8) tagEntities: up to 4 exact real-world names of specific people, cricket boards/leagues (ONLY for cricket news), or companies/health agencies (e.g. "WHO", "ICMR", "Samsung India") directly featured in the story. Return [] if no specific organization or public figure should be taggedÃ¢â‚¬â€never output bare country names like "India", and ' +
-        '9) locationQuery: primary country, city, or stadium name related to the story for Instagram location tagging (e.g. "India", "Cape Town", "Mumbai", "Bengaluru"), or "" if none applies.',
-      responseMimeType: 'application/json',
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          cardHeadline: { type: Type.STRING },
-          cardSummary: { type: Type.STRING },
-          imageKeyword: { type: Type.STRING },
-          caption: { type: Type.STRING },
-          storyMood: {
-            type: Type.STRING,
-            enum: VALID_MOODS,
+      config: {
+        systemInstruction:
+          'You run a viral Indian Tech, Upcoming IPL 2027 & International Cricket, and Trending India Instagram page. Never frame old 2026 IPL match results as breaking news. Carefully evaluate the emotional tone of the story (especially deaths, accidents, illness, grief, crime, or disasters). Return strict JSON with: ' +
+          '1) cardHeadline: bold punchy headline (max 9 words, no emojis), ' +
+          '2) cardSummary: informative 2-3 sentence news summary (24 to 30 words) for the graphic card, ' +
+          '3) imageKeyword: exact primary person/product/event name + 1 context word (never vague team-only queries), ' +
+          '4) caption: engaging 2-sentence Instagram caption ending with a respectful, appropriate comment prompt, followed by 4 niche hashtags plus #eviwibe, ' +
+          '5) storyMood: one of ["tragic_somber", "serious_investigative", "dramatic_tense", "tech_futuristic", "hype_celebratory"], ' +
+          '6) isSensitiveOrTragic: true if the news involves death, mourning, injury, tragedy, war, or disaster; otherwise false, ' +
+          '7) audioSearchQueries: 2 short trending Instagram Reels music search phrases matching storyMood, ' +
+          '8) tagEntities: up to 4 exact real-world names of specific people, cricket boards/leagues (ONLY for cricket news), or companies/health agencies (e.g. "WHO", "ICMR", "Samsung India") directly featured in the story. Return [] if no specific organization or public figure should be tagged—never output bare country names like "India", and ' +
+          '9) locationQuery: primary country, city, or stadium name related to the story for Instagram location tagging (e.g. "India", "Cape Town", "Mumbai", "Bengaluru"), or "" if none applies.',
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            cardHeadline: { type: Type.STRING },
+            cardSummary: { type: Type.STRING },
+            imageKeyword: { type: Type.STRING },
+            caption: { type: Type.STRING },
+            storyMood: {
+              type: Type.STRING,
+              enum: VALID_MOODS,
+            },
+            isSensitiveOrTragic: { type: Type.BOOLEAN },
+            audioSearchQueries: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+            },
+            tagEntities: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+            },
+            locationQuery: { type: Type.STRING },
           },
-          isSensitiveOrTragic: { type: Type.BOOLEAN },
-          audioSearchQueries: {
-            type: Type.ARRAY,
-            items: { type: Type.STRING },
-          },
-          tagEntities: {
-            type: Type.ARRAY,
-            items: { type: Type.STRING },
-          },
-          locationQuery: { type: Type.STRING },
+          required: [
+            'cardHeadline',
+            'cardSummary',
+            'imageKeyword',
+            'caption',
+            'storyMood',
+            'isSensitiveOrTragic',
+            'audioSearchQueries',
+            'tagEntities',
+            'locationQuery',
+          ],
         },
-        required: [
-          'cardHeadline',
-          'cardSummary',
-          'imageKeyword',
-          'caption',
-          'storyMood',
-          'isSensitiveOrTragic',
-          'audioSearchQueries',
-          'tagEntities',
-          'locationQuery',
-        ],
       },
-    },
-  });
+    });
 
-  const data = JSON.parse(response.text);
-  const cleanedCaption = data.caption.replace(/#eviwibe/gi, '').trim();
-  data.caption = `${cleanedCaption} #eviwibe`;
-  if (!VALID_MOODS.includes(data.storyMood)) {
-    data.storyMood = data.isSensitiveOrTragic ? 'tragic_somber' : 'serious_investigative';
-  }
-  return data;
+    const data = JSON.parse(response.text);
+    const cleanedCaption = data.caption.replace(/#eviwibe/gi, '').trim();
+    data.caption = `${cleanedCaption} #eviwibe`;
+    if (!VALID_MOODS.includes(data.storyMood)) {
+      data.storyMood = data.isSensitiveOrTragic ? 'tragic_somber' : 'serious_investigative';
+    }
+    return data;
   } catch (err) {
     if (err instanceof DailyQuotaExhaustedError) {
-      console.warn('Gemini daily quota exhausted â€” using fallback copy generator so Reel/Post still publishes.');
+      console.warn('Gemini daily quota exhausted — using fallback copy generator so Reel/Post still publishes.');
       return buildFallbackNewsCopy(title, snippet, niche);
     }
     throw err;
@@ -777,7 +783,6 @@ async function searchInstagramHandleViaWeb(browser, entityName, contextHint = ''
   }
 }
 
-// Resolves verified handles using Directory -> Playwright web search (zero extra Gemini quota calls)
 async function resolveVerifiedHandlesViaGoogleSearch(
   tagEntities = [],
   { headline = '', summary = '', browser = null, nicheKey = '' } = {}
@@ -870,45 +875,69 @@ async function fetchMoodMatchedInstagramAudio({
   const igUserId = (process.env.IG_USER_ID || '').trim();
   const token = (process.env.IG_ACCESS_TOKEN || '').trim();
 
-  const candidateTracks = [];
+  const trendingTracks = [];
+  const moodTracks = [];
   const queriesToRun = [null, ...audioSearchQueries.slice(0, 2)];
 
   for (const q of queriesToRun) {
     try {
       const url = new URL(`https://graph.facebook.com/${GRAPH_VERSION}/${igUserId}/ig_audio`);
       url.searchParams.set('access_token', token);
-      url.searchParams.set('limit', '20');
+      url.searchParams.set('limit', '25');
       if (q) url.searchParams.set('search_query', q);
 
       const res = await fetch(url.toString());
       const json = await res.json();
       if (Array.isArray(json.data)) {
         for (const track of json.data) {
-          if (track.audio_id && !candidateTracks.some((t) => t.audio_id === track.audio_id)) {
-            candidateTracks.push({
-              audio_id: track.audio_id,
-              title: track.title || '',
-              artist: track.artist_name || track.ig_username || '',
-              audio_type: track.audio_type || 'music',
-              is_trending_pool: q === null,
-            });
+          if (!track.audio_id) continue;
+          const item = {
+            audio_id: track.audio_id,
+            title: track.title || '',
+            artist: track.artist_name || track.ig_username || '',
+            audio_type: track.audio_type || 'music',
+            is_trending_pool: q === null,
+          };
+          if (q === null) {
+            if (!trendingTracks.some((t) => t.audio_id === item.audio_id)) trendingTracks.push(item);
+          } else if (!moodTracks.some((t) => t.audio_id === item.audio_id)) {
+            moodTracks.push(item);
           }
         }
       }
     } catch {}
   }
 
-  if (candidateTracks.length === 0) {
+  if (trendingTracks.length === 0 && moodTracks.length === 0) {
     return null;
   }
 
-  const safeTrack = isSensitiveOrTragic
-    ? candidateTracks.find((t) => /piano|sad|emotional|ambient|soft/i.test(t.title))
-    : candidateTracks[0];
+  if (isSensitiveOrTragic) {
+    const allSafe = [...moodTracks, ...trendingTracks].filter((t) =>
+      /piano|sad|emotional|ambient|soft|violin|instrumental/i.test(t.title)
+    );
+    if (allSafe.length > 0) {
+      const chosen = allSafe[Math.floor(Math.random() * allSafe.length)];
+      console.log(`Selected mood-safe IG Audio: "${chosen.title}" by ${chosen.artist || 'Unknown'}`);
+      return chosen;
+    }
+    return null;
+  }
 
-  if (!safeTrack) return null;
-  console.log(`Selected IG Audio: "${safeTrack.title}" by ${safeTrack.artist || 'Unknown'}`);
-  return safeTrack;
+  if (moodTracks.length > 0) {
+    const chosen = moodTracks[Math.floor(Math.random() * moodTracks.length)];
+    console.log(`Selected mood-matched IG Audio: "${chosen.title}" by ${chosen.artist || 'Unknown'}`);
+    return chosen;
+  }
+
+  if (trendingTracks.length > 0) {
+    const topPool = trendingTracks.slice(0, 10);
+    const randomTrending = topPool[Math.floor(Math.random() * topPool.length)];
+    console.log(`No mood match — selected random top trending IG Audio: "${randomTrending.title}" by ${randomTrending.artist || 'Unknown'}`);
+    return randomTrending;
+  }
+
+  return null;
 }
 
 function pickLocalMoodTrack(storyMood) {
@@ -920,49 +949,87 @@ function pickLocalMoodTrack(storyMood) {
   return path.join(dir, chosen);
 }
 
-function downloadMoodMatchedMusicTrack(
+async function downloadMoodMatchedMusicTrack(
   storyMood,
   audioSearchQueries = [],
-  outAudioPath = './tmp_mood_music.m4a'
+  outAudioPath = './tmp_mood_music.mp3'
 ) {
-  const moodDefaultQueries = {
-    tragic_somber: 'sad emotional piano instrumental trending reels audio',
-    serious_investigative: 'interstellar theme piano trending reels audio',
-    dramatic_tense: 'cinematic suspense tension trending reels bgm',
-    tech_futuristic: 'futuristic tech ambient beat trending reels audio',
-    hype_celebratory: 'trending viral reels bgm instrumental 2026',
+  const moodKeywords = {
+    tragic_somber: 'sad piano instrumental',
+    serious_investigative: 'cinematic ambient instrumental',
+    dramatic_tense: 'epic suspense cinematic',
+    tech_futuristic: 'electronic synth ambient beat',
+    hype_celebratory: 'upbeat energetic instrumental beat',
   };
 
-  const searchCandidates = [
-    ...(Array.isArray(audioSearchQueries) ? audioSearchQueries : []),
-    moodDefaultQueries[storyMood] || moodDefaultQueries.serious_investigative,
-  ].filter((q) => typeof q === 'string' && q.trim().length > 2);
+  const queriesToTry = [
+    moodKeywords[storyMood] || moodKeywords.serious_investigative,
+    'popular trending instrumental beat music',
+  ];
 
-  for (const query of searchCandidates) {
+  for (let idx = 0; idx < queriesToTry.length; idx++) {
+    const query = queriesToTry[idx];
     try {
-      if (fs.existsSync(outAudioPath)) fs.unlinkSync(outAudioPath);
-      execFileSync(
-        'yt-dlp',
-        [
-          '--no-playlist',
-          '--max-filesize', '15M',
-          '--extractor-args', 'youtube:player_client=android,web',
-          '-f', 'bestaudio[ext=m4a]/bestaudio/best',
-          '--extract-audio',
-          '--audio-format', 'm4a',
-          '--download-sections', '*00:00:05-00:00:22',
-          '-o', outAudioPath,
-          `ytsearch3:${query}`,
-        ],
-        { stdio: 'ignore', timeout: 35000 }
-      );
-      if (fs.existsSync(outAudioPath) && fs.statSync(outAudioPath).size > 20_000) {
-        console.log(`Attached trending/mood music track (${storyMood}): "${query}"`);
-        return outAudioPath;
+      const searchUrl = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(
+        `mediatype:(audio) AND format:(MP3) AND (${query})`
+      )}&fl[]=identifier&rows=12&page=1&output=json`;
+      const res = await fetch(searchUrl);
+      const json = await res.json();
+      const docs = (json?.response?.docs || []).sort(() => Math.random() - 0.5);
+
+      for (const doc of docs.slice(0, 5)) {
+        if (!doc.identifier) continue;
+        const metaRes = await fetch(`https://archive.org/metadata/${encodeURIComponent(doc.identifier)}/files`);
+        const metaJson = await metaRes.json();
+        const mp3File = (metaJson?.result || []).find(
+          (f) => f.name && f.name.toLowerCase().endsWith('.mp3') && Number(f.size || 0) > 120000 && Number(f.size || 0) < 15000000
+        );
+        if (!mp3File) continue;
+
+        const fileUrl = `https://archive.org/download/${encodeURIComponent(doc.identifier)}/${encodeURIComponent(mp3File.name)}`;
+        const audioRes = await fetch(fileUrl);
+        if (!audioRes.ok) continue;
+        const buf = Buffer.from(await audioRes.arrayBuffer());
+        if (buf.length > 40000) {
+          fs.writeFileSync(outAudioPath, buf);
+          const label = idx === 0 ? `mood track (${storyMood})` : 'random trending instrumental fallback';
+          console.log(`Attached ${label}: ${mp3File.name}`);
+          return outAudioPath;
+        }
       }
     } catch (err) {
-      console.warn(`Music query "${query}" failed:`, err.message);
+      console.warn(`Archive.org audio search (${query}) notice:`, err.message);
     }
+  }
+
+  try {
+    if (fs.existsSync(outAudioPath)) fs.unlinkSync(outAudioPath);
+    const freqs =
+      storyMood === 'tragic_somber'
+        ? '220:261.63:329.63'
+        : storyMood === 'hype_celebratory' || storyMood === 'tech_futuristic'
+        ? '261.63:329.63:392.00'
+        : '196.00:246.94:293.66';
+
+    execFileSync(
+      'ffmpeg',
+      [
+        '-y',
+        '-f', 'lavfi',
+        '-i', `aevalsrc='0.14*sin(2*PI*${freqs.split(':')[0]}*t)+0.10*sin(2*PI*${freqs.split(':')[1]}*t)+0.08*sin(2*PI*${freqs.split(':')[2]}*t)':s=44100:d=15`,
+        '-af', 'lowpass=f=950,aecho=0.8:0.88:60:0.4',
+        '-c:a', 'libmp3lame',
+        '-b:a', '128k',
+        outAudioPath,
+      ],
+      { stdio: 'ignore', timeout: 20000 }
+    );
+    if (fs.existsSync(outAudioPath) && fs.statSync(outAudioPath).size > 10000) {
+      console.log(`Generated clean FFmpeg background audio bed (${storyMood}) — story will not be skipped.`);
+      return outAudioPath;
+    }
+  } catch (err) {
+    console.warn('FFmpeg fallback audio notice:', err.message);
   }
 
   return '';
@@ -1300,12 +1367,12 @@ async function renderNewsReel(
 
     let effectiveMusicPath = localMusicPath && fs.existsSync(localMusicPath) ? localMusicPath : '';
     if (!useNativeIgAudio && !effectiveMusicPath && forceBackgroundAudio) {
-      downloadedAudioPath = downloadMoodMatchedMusicTrack(storyMood, audioSearchQueries);
+      downloadedAudioPath = await downloadMoodMatchedMusicTrack(storyMood, audioSearchQueries);
       effectiveMusicPath = downloadedAudioPath;
     }
 
     if (forceBackgroundAudio && !useNativeIgAudio && !effectiveMusicPath) {
-      throw new Error('Could not attach trending or mood-matched audio to animated photo Reel; skipping silent upload.');
+      console.warn('Proceeding with Reel upload without external audio track so story is not lost.');
     }
 
     const ffmpegArgs = ['-y', '-i', rawVideoPath, '-i', overlayPng];
@@ -1597,7 +1664,7 @@ async function checkAndPostNews() {
           });
           if (isIplStory(item.title, item.contentSnippet, feedSource.niche)) {
             verifiedHandles = [...new Set([...ALL_IPL_TEAM_HANDLES, ...verifiedHandles])];
-            console.log('IPL story detected Ã¢â‚¬â€ tagging @iplt20, @bcci, and all 10 IPL franchises.');
+            console.log('IPL story detected — tagging @iplt20, @bcci, and all 10 IPL franchises.');
           }
 
           const locationId = await resolveInstagramLocationId(copy.locationQuery);
@@ -1613,7 +1680,7 @@ async function checkAndPostNews() {
             let isFromStaticImage = false;
             let rawVideoPath = await searchAndDownloadVideo(browser, copy.imageKeyword, copy.cardHeadline);
             if (!rawVideoPath) {
-              console.log(`No title-verified video clip for "${copy.imageKeyword}" Ã¢â‚¬â€ falling back to animated photo.`);
+              console.log(`No title-verified video clip for "${copy.imageKeyword}" — falling back to animated photo.`);
               const fallbackImg = await searchImageViaPlaywright(browser, copy.imageKeyword, copy.cardHeadline);
               if (fallbackImg) {
                 rawVideoPath = buildMotionClipFromImage(fallbackImg);
@@ -1621,7 +1688,7 @@ async function checkAndPostNews() {
               }
             }
             if (!rawVideoPath) {
-              console.log(`No usable video or verified photo for "${copy.imageKeyword}" Ã¢â‚¬â€ skipping.`);
+              console.log(`No usable video or verified photo for "${copy.imageKeyword}" — skipping.`);
               continue;
             }
 
@@ -1704,7 +1771,7 @@ async function checkAndPostNews() {
             );
 
             if (!articleImageBase64) {
-              console.log(`No vision-verified photo for "${copy.imageKeyword}" Ã¢â‚¬â€ skipping.`);
+              console.log(`No vision-verified photo for "${copy.imageKeyword}" — skipping.`);
               continue;
             }
             console.log(`Vision-verified photo attached (${copy.imageKeyword}).`);
@@ -1733,10 +1800,6 @@ async function checkAndPostNews() {
           postedThisRun = true;
           break;
         } catch (err) {
-          if (err instanceof DailyQuotaExhaustedError) {
-            console.warn(`Stopping [${activeNiche}] (${postMode}) immediately: ${err.message}`);
-            return;
-          }
           console.error('Error processing item:', err.message);
         }
       }
