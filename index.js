@@ -202,7 +202,7 @@ async function generateGeminiContentWithFallback(params) {
   const availableModels = GEMINI_MODELS.filter((m) => !exhaustedDailyModels.has(m));
   if (availableModels.length === 0) {
     if (backupApiKey && activeApiKey !== backupApiKey) {
-      console.warn('Primary Gemini key daily quota exhausted — switching to backup API key.');
+      console.warn('Primary Gemini key daily quota exhausted â€” switching to backup API key.');
       activeApiKey = backupApiKey;
       ai = new GoogleGenAI({ apiKey: activeApiKey });
       exhaustedDailyModels.clear();
@@ -243,7 +243,7 @@ async function generateGeminiContentWithFallback(params) {
 
   if (exhaustedDailyModels.size >= GEMINI_MODELS.length) {
     if (backupApiKey && activeApiKey !== backupApiKey) {
-      console.warn('Primary Gemini key daily quota exhausted — switching to backup API key.');
+      console.warn('Primary Gemini key daily quota exhausted â€” switching to backup API key.');
       activeApiKey = backupApiKey;
       ai = new GoogleGenAI({ apiKey: activeApiKey });
       exhaustedDailyModels.clear();
@@ -699,7 +699,7 @@ Details: ${snippet}`,
           '5) storyMood: one of ["tragic_somber", "serious_investigative", "dramatic_tense", "tech_futuristic", "hype_celebratory"], ' +
           '6) isSensitiveOrTragic: true if the news involves death, mourning, injury, tragedy, war, or disaster; otherwise false, ' +
           '7) audioSearchQueries: 2 short trending Instagram Reels music search phrases matching storyMood, ' +
-          '8) tagEntities: up to 4 exact real-world names of specific people, cricket boards/leagues (ONLY for cricket news), or companies/health agencies (e.g. "WHO", "ICMR", "Samsung India") directly featured in the story. Return [] if no specific organization or public figure should be tagged—never output bare country names like "India", and ' +
+          '8) tagEntities: up to 4 exact real-world names of specific people, cricket boards/leagues (ONLY for cricket news), or companies/health agencies (e.g. "WHO", "ICMR", "Samsung India") directly featured in the story. Return [] if no specific organization or public figure should be taggedâ€”never output bare country names like "India", and ' +
           '9) locationQuery: primary country, city, or stadium name related to the story for Instagram location tagging (e.g. "India", "Cape Town", "Mumbai", "Bengaluru"), or "" if none applies.',
         responseMimeType: 'application/json',
         responseSchema: {
@@ -748,7 +748,7 @@ Details: ${snippet}`,
     return data;
   } catch (err) {
     if (err instanceof DailyQuotaExhaustedError) {
-      console.warn('Gemini daily quota exhausted — using fallback copy generator so Reel/Post still publishes.');
+      console.warn('Gemini daily quota exhausted â€” using fallback copy generator so Reel/Post still publishes.');
       return buildFallbackNewsCopy(title, snippet, niche);
     }
     throw err;
@@ -931,7 +931,7 @@ async function fetchInstagramAudioForStory({ isSadNews = false, audioSearchQueri
             );
             if (safeSadTrack) {
               console.log(
-                `Sad/war/death story detected — selected sad IG audio (${audioType}, query="${q}"): "${safeSadTrack.title || 'Sad Audio'}" by ${safeSadTrack.display_artist || safeSadTrack.ig_username || 'Instagram'} (audio_id=${safeSadTrack.audio_id})`
+                `Sad/war/death story detected â€” selected sad IG audio (${audioType}, query="${q}"): "${safeSadTrack.title || 'Sad Audio'}" by ${safeSadTrack.display_artist || safeSadTrack.ig_username || 'Instagram'} (audio_id=${safeSadTrack.audio_id})`
               );
               return {
                 audio_id: safeSadTrack.audio_id,
@@ -996,7 +996,8 @@ async function renderTransparentReelGraphicsPng(
 
   const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
   try {
-    const logoAndFooterDataUrl = await page.evaluate(async (src) => {
+    // Keep ONLY the top-left red logo — completely remove bottom website links
+    const logoOnlyDataUrl = await page.evaluate(async (src) => {
       return new Promise((resolve) => {
         const img = new Image();
         img.onload = () => {
@@ -1013,22 +1014,14 @@ async function renderTransparentReelGraphicsPng(
               const i = (y * 1080 + x) * 4;
               const r = d[i], g = d[i + 1], b = d[i + 2];
               const isRedLogo = y < 340 && x < 340 && r > 130 && g < 100 && b < 100;
-              const isFooterPixels = y >= 1660 && y <= 1830 && r > 170 && g > 170 && b > 170;
 
-              if (!isRedLogo && !isFooterPixels) {
+              if (!isRedLogo) {
                 d[i + 3] = 0;
               }
             }
           }
           ctx.putImageData(frame, 0, 0);
-
-          const outCanvas = document.createElement('canvas');
-          outCanvas.width = 1080;
-          outCanvas.height = 1920;
-          const outCtx = outCanvas.getContext('2d');
-          outCtx.drawImage(canvas, 0, 0, 360, 360, 0, 0, 360, 360);
-          outCtx.drawImage(canvas, 0, 1660, 1080, 170, 0, 1445, 1080, 170);
-          resolve(outCanvas.toDataURL('image/png'));
+          resolve(canvas.toDataURL('image/png'));
         };
         img.src = src;
       });
@@ -1061,11 +1054,12 @@ async function renderTransparentReelGraphicsPng(
           z-index: 2;
           pointer-events: none;
         }
+        /* Positioned lower (bottom: 335px) so more video is visible while staying safely above IG handle & caption, with right: 128px to clear side buttons */
         .content-box {
           position: absolute;
-          bottom: 455px;
-          left: 44px;
-          right: 112px;
+          bottom: 335px;
+          left: 48px;
+          right: 128px;
           text-align: center;
           z-index: 3;
           display: flex;
@@ -1086,14 +1080,14 @@ async function renderTransparentReelGraphicsPng(
           font-weight: 600;
           line-height: 1.35;
           color: #ffffff;
-          max-width: 910px;
+          max-width: 890px;
           text-shadow: 0 2px 10px rgba(0, 0, 0, 0.95);
         }
       </style>
     </head>
     <body>
       <div class="dynamic-gradient" id="grad"></div>
-      <img class="template-elements" src="${logoAndFooterDataUrl}" />
+      <img class="template-elements" src="${logoOnlyDataUrl}" />
       <div class="content-box" id="contentBox">
         <div class="headline" id="headlineText"></div>
         <div class="summary" id="summaryText"></div>
@@ -1113,9 +1107,10 @@ async function renderTransparentReelGraphicsPng(
         const rect = box.getBoundingClientRect();
         const textTopPercent = (rect.top / 1920) * 100;
 
-        const fadeStart = Math.max(54, textTopPercent - 7).toFixed(1);
-        const fadeMid = Math.max(58, textTopPercent - 2).toFixed(1);
-        const solidBlack = Math.max(62, textTopPercent + 3).toFixed(1);
+        // Starts gradient lower (~62%+ down) so more of the video stays unobstructed
+        const fadeStart = Math.max(60, textTopPercent - 6).toFixed(1);
+        const fadeMid = Math.max(64, textTopPercent - 2).toFixed(1);
+        const solidBlack = Math.max(68, textTopPercent + 3).toFixed(1);
 
         grad.style.background = `linear-gradient(
           180deg,
@@ -1596,7 +1591,7 @@ async function checkAndPostNews() {
           });
           if (isIplStory(item.title, item.contentSnippet, feedSource.niche)) {
             verifiedHandles = [...new Set([...ALL_IPL_TEAM_HANDLES, ...verifiedHandles])];
-            console.log('IPL story detected — tagging @iplt20, @bcci, and all 10 IPL franchises.');
+            console.log('IPL story detected â€” tagging @iplt20, @bcci, and all 10 IPL franchises.');
           }
 
           const locationId = await resolveInstagramLocationId(copy.locationQuery);
@@ -1612,7 +1607,7 @@ async function checkAndPostNews() {
             let isFromStaticImage = false;
             let rawVideoPath = await searchAndDownloadVideo(browser, copy.imageKeyword, copy.cardHeadline);
             if (!rawVideoPath) {
-              console.log(`No title-verified video clip for "${copy.imageKeyword}" — falling back to animated photo.`);
+              console.log(`No title-verified video clip for "${copy.imageKeyword}" â€” falling back to animated photo.`);
               const fallbackImg = await searchImageViaPlaywright(browser, copy.imageKeyword, copy.cardHeadline);
               if (fallbackImg) {
                 rawVideoPath = buildMotionClipFromImage(fallbackImg);
@@ -1620,7 +1615,7 @@ async function checkAndPostNews() {
               }
             }
             if (!rawVideoPath) {
-              console.log(`No usable video or verified photo for "${copy.imageKeyword}" — skipping.`);
+              console.log(`No usable video or verified photo for "${copy.imageKeyword}" â€” skipping.`);
               continue;
             }
 
@@ -1643,7 +1638,7 @@ async function checkAndPostNews() {
               if (!selectedAudio) {
                 if (fs.existsSync(rawVideoPath)) fs.unlinkSync(rawVideoPath);
                 const reasonLabel = isSadNews ? 'sad Instagram audio' : 'top trending Instagram audio';
-                throw new Error(`No ${reasonLabel} returned from ig_audio API — skipping Reel (strictly no royalty-free or silent fallback).`);
+                throw new Error(`No ${reasonLabel} returned from ig_audio API â€” skipping Reel (strictly no royalty-free or silent fallback).`);
               }
             }
 
@@ -1680,7 +1675,7 @@ async function checkAndPostNews() {
             );
 
             if (!articleImageBase64) {
-              console.log(`No vision-verified photo for "${copy.imageKeyword}" — skipping.`);
+              console.log(`No vision-verified photo for "${copy.imageKeyword}" â€” skipping.`);
               continue;
             }
             console.log(`Vision-verified photo attached (${copy.imageKeyword}).`);
