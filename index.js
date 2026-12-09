@@ -202,7 +202,7 @@ async function generateGeminiContentWithFallback(params) {
   const availableModels = GEMINI_MODELS.filter((m) => !exhaustedDailyModels.has(m));
   if (availableModels.length === 0) {
     if (backupApiKey && activeApiKey !== backupApiKey) {
-      console.warn('Primary Gemini key daily quota exhausted — switching to backup API key.');
+      console.warn('Primary Gemini key daily quota exhausted â€” switching to backup API key.');
       activeApiKey = backupApiKey;
       ai = new GoogleGenAI({ apiKey: activeApiKey });
       exhaustedDailyModels.clear();
@@ -243,7 +243,7 @@ async function generateGeminiContentWithFallback(params) {
 
   if (exhaustedDailyModels.size >= GEMINI_MODELS.length) {
     if (backupApiKey && activeApiKey !== backupApiKey) {
-      console.warn('Primary Gemini key daily quota exhausted — switching to backup API key.');
+      console.warn('Primary Gemini key daily quota exhausted â€” switching to backup API key.');
       activeApiKey = backupApiKey;
       ai = new GoogleGenAI({ apiKey: activeApiKey });
       exhaustedDailyModels.clear();
@@ -694,7 +694,7 @@ Details: ${snippet}`,
           '5) storyMood: one of ["tragic_somber", "serious_investigative", "dramatic_tense", "tech_futuristic", "hype_celebratory"], ' +
           '6) isSensitiveOrTragic: true if the news involves death, mourning, injury, tragedy, war, or disaster; otherwise false, ' +
           '7) audioSearchQueries: 2 short trending Instagram Reels music search phrases matching storyMood, ' +
-          '8) tagEntities: up to 4 exact real-world names of specific people, cricket boards/leagues (ONLY for cricket news), or companies/health agencies (e.g. "WHO", "ICMR", "Samsung India") directly featured in the story. Return [] if no specific organization or public figure should be tagged—never output bare country names like "India", and ' +
+          '8) tagEntities: up to 4 exact real-world names of specific people, cricket boards/leagues (ONLY for cricket news), or companies/health agencies (e.g. "WHO", "ICMR", "Samsung India") directly featured in the story. Return [] if no specific organization or public figure should be taggedâ€”never output bare country names like "India", and ' +
           '9) locationQuery: primary country, city, or stadium name related to the story for Instagram location tagging (e.g. "India", "Cape Town", "Mumbai", "Bengaluru"), or "" if none applies.',
         responseMimeType: 'application/json',
         responseSchema: {
@@ -743,7 +743,7 @@ Details: ${snippet}`,
     return data;
   } catch (err) {
     if (err instanceof DailyQuotaExhaustedError) {
-      console.warn('Gemini daily quota exhausted — using fallback copy generator so Reel/Post still publishes.');
+      console.warn('Gemini daily quota exhausted â€” using fallback copy generator so Reel/Post still publishes.');
       return buildFallbackNewsCopy(title, snippet, niche);
     }
     throw err;
@@ -883,11 +883,78 @@ function appendMentionsToCaption(caption, handles = []) {
   return `${withoutEviwibe}\n${missingMentions.join(' ')} #eviwibe`;
 }
 
-// Fetches the #1 top trending track from Instagram's official Audio API (music & original_sound) — strictly no royalty-free fallbacks
-async function fetchTopTrendingInstagramAudio() {
+// Detects death, war, killed, mourning, attack, or tragic news even if Gemini is on fallback copy
+function isSadOrTragicNews({ title = '', summary = '', isSensitiveOrTragic = false, storyMood = '' }) {
+  if (isSensitiveOrTragic || storyMood === 'tragic_somber') return true;
+  const text = `${title} ${summary}`;
+  return /\b(death|deaths|dead|died|dies|kill|killed|killing|war|warfare|airstrike|airstrikes|missile|missiles|bomb|bombing|blast|attack|terror|martyr|martyred|mourning|mourn|funeral|tragedy|tragic|fatal|fatality|casualties|crash|disaster|earthquake|floods|rip)\b/i.test(
+    text
+  );
+}
+
+// Queries Instagram's official Audio API:
+// - If sad/war/death news: searches IG Audio for sad/emotional tracks only (never uses top trending chart)
+// - Otherwise: selects the #1 top trending IG Audio track
+async function fetchInstagramAudioForStory({ isSadNews = false, audioSearchQueries = [] } = {}) {
   const igUserId = (process.env.IG_USER_ID || '').trim();
   const token = (process.env.IG_ACCESS_TOKEN || '').trim();
 
+  if (isSadNews) {
+    const sadQueries = [
+      ...(Array.isArray(audioSearchQueries) ? audioSearchQueries : []),
+      'sad emotional piano',
+      'sad violin instrumental',
+      'emotional sad music',
+      'somber ambient piano',
+    ]
+      .map((q) => String(q || '').trim())
+      .filter(Boolean);
+
+    const blockedUpbeatPattern = /\b(party|dance|happy|celebrat|funk|upbeat|club|dj|remix|hype|bhangra|meme|funny)\b/i;
+
+    for (const q of [...new Set(sadQueries)]) {
+      for (const audioType of ['music', 'original_sound']) {
+        try {
+          const url = new URL(`https://graph.facebook.com/${GRAPH_VERSION}/${igUserId}/ig_audio`);
+          url.searchParams.set('audio_type', audioType);
+          url.searchParams.set('search_query', q);
+          url.searchParams.set('limit', '10');
+          url.searchParams.set('access_token', token);
+
+          const res = await fetch(url.toString());
+          const json = await res.json();
+
+          if (json.error) {
+            console.warn(`ig_audio sad search (${audioType}, "${q}") notice: ${json.error.message}`);
+            continue;
+          }
+
+          if (Array.isArray(json.data) && json.data.length > 0) {
+            const safeSadTrack = json.data.find(
+              (t) => t.audio_id && !blockedUpbeatPattern.test(String(t.title || ''))
+            );
+            if (safeSadTrack) {
+              console.log(
+                `Sad/war/death story detected — selected sad IG audio (${audioType}, query="${q}"): "${safeSadTrack.title || 'Sad Audio'}" by ${safeSadTrack.display_artist || safeSadTrack.ig_username || 'Instagram'} (audio_id=${safeSadTrack.audio_id})`
+              );
+              return {
+                audio_id: safeSadTrack.audio_id,
+                title: safeSadTrack.title || '',
+                artist: safeSadTrack.display_artist || safeSadTrack.ig_username || '',
+                audio_type: audioType,
+              };
+            }
+          }
+        } catch (err) {
+          console.warn(`ig_audio sad search error: ${err.message}`);
+        }
+      }
+    }
+
+    return null;
+  }
+
+  // Standard news: pick the #1 top trending Instagram audio track
   for (const audioType of ['music', 'original_sound']) {
     try {
       const url = new URL(`https://graph.facebook.com/${GRAPH_VERSION}/${igUserId}/ig_audio`);
@@ -1536,7 +1603,7 @@ async function checkAndPostNews() {
           });
           if (isIplStory(item.title, item.contentSnippet, feedSource.niche)) {
             verifiedHandles = [...new Set([...ALL_IPL_TEAM_HANDLES, ...verifiedHandles])];
-            console.log('IPL story detected — tagging @iplt20, @bcci, and all 10 IPL franchises.');
+            console.log('IPL story detected â€” tagging @iplt20, @bcci, and all 10 IPL franchises.');
           }
 
           const locationId = await resolveInstagramLocationId(copy.locationQuery);
@@ -1552,7 +1619,7 @@ async function checkAndPostNews() {
             let isFromStaticImage = false;
             let rawVideoPath = await searchAndDownloadVideo(browser, copy.imageKeyword, copy.cardHeadline);
             if (!rawVideoPath) {
-              console.log(`No title-verified video clip for "${copy.imageKeyword}" — falling back to animated photo.`);
+              console.log(`No title-verified video clip for "${copy.imageKeyword}" â€” falling back to animated photo.`);
               const fallbackImg = await searchImageViaPlaywright(browser, copy.imageKeyword, copy.cardHeadline);
               if (fallbackImg) {
                 rawVideoPath = buildMotionClipFromImage(fallbackImg);
@@ -1560,20 +1627,32 @@ async function checkAndPostNews() {
               }
             }
             if (!rawVideoPath) {
-              console.log(`No usable video or verified photo for "${copy.imageKeyword}" — skipping.`);
+              console.log(`No usable video or verified photo for "${copy.imageKeyword}" â€” skipping.`);
               continue;
             }
 
             const hasAudioTrack = !isFromStaticImage && videoHasAudioStream(rawVideoPath);
             const needsTrendingIgAudio = isFromStaticImage || !hasAudioTrack;
 
+            const isSadNews = isSadOrTragicNews({
+              title: item.title || copy.cardHeadline,
+              summary: item.contentSnippet || copy.cardSummary,
+              isSensitiveOrTragic: copy.isSensitiveOrTragic,
+              storyMood: copy.storyMood,
+            });
+
             let selectedAudio = null;
             if (needsTrendingIgAudio) {
-              selectedAudio = await fetchTopTrendingInstagramAudio();
+              selectedAudio = await fetchInstagramAudioForStory({
+                isSadNews,
+                audioSearchQueries: copy.audioSearchQueries,
+              });
               if (!selectedAudio) {
                 if (fs.existsSync(rawVideoPath)) fs.unlinkSync(rawVideoPath);
-                throw new Error('Top trending Instagram audio unavailable from ig_audio API — skipping Reel (no royalty-free or silent fallback).');
+                const reasonLabel = isSadNews ? 'sad Instagram audio' : 'top trending Instagram audio';
+                throw new Error(`No ${reasonLabel} returned from ig_audio API — skipping Reel (strictly no royalty-free or silent fallback).`);
               }
+            }
             }
 
             await renderNewsReel(
@@ -1609,7 +1688,7 @@ async function checkAndPostNews() {
             );
 
             if (!articleImageBase64) {
-              console.log(`No vision-verified photo for "${copy.imageKeyword}" — skipping.`);
+              console.log(`No vision-verified photo for "${copy.imageKeyword}" â€” skipping.`);
               continue;
             }
             console.log(`Vision-verified photo attached (${copy.imageKeyword}).`);
