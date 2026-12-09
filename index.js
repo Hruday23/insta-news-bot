@@ -197,12 +197,19 @@ class DailyQuotaExhaustedError extends Error {
   }
 }
 
+class InstagramAudioApiFatalError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'InstagramAudioApiFatalError';
+  }
+}
+
 async function generateGeminiContentWithFallback(params) {
   let lastErr;
   const availableModels = GEMINI_MODELS.filter((m) => !exhaustedDailyModels.has(m));
   if (availableModels.length === 0) {
     if (backupApiKey && activeApiKey !== backupApiKey) {
-      console.warn('Primary Gemini key daily quota exhausted â€” switching to backup API key.');
+      console.warn('Primary Gemini key daily quota exhausted ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â switching to backup API key.');
       activeApiKey = backupApiKey;
       ai = new GoogleGenAI({ apiKey: activeApiKey });
       exhaustedDailyModels.clear();
@@ -243,7 +250,7 @@ async function generateGeminiContentWithFallback(params) {
 
   if (exhaustedDailyModels.size >= GEMINI_MODELS.length) {
     if (backupApiKey && activeApiKey !== backupApiKey) {
-      console.warn('Primary Gemini key daily quota exhausted â€” switching to backup API key.');
+      console.warn('Primary Gemini key daily quota exhausted ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â switching to backup API key.');
       activeApiKey = backupApiKey;
       ai = new GoogleGenAI({ apiKey: activeApiKey });
       exhaustedDailyModels.clear();
@@ -699,7 +706,7 @@ Details: ${snippet}`,
           '5) storyMood: one of ["tragic_somber", "serious_investigative", "dramatic_tense", "tech_futuristic", "hype_celebratory"], ' +
           '6) isSensitiveOrTragic: true if the news involves death, mourning, injury, tragedy, war, or disaster; otherwise false, ' +
           '7) audioSearchQueries: 2 short trending Instagram Reels music search phrases matching storyMood, ' +
-          '8) tagEntities: up to 4 exact real-world names of specific people, cricket boards/leagues (ONLY for cricket news), or companies/health agencies (e.g. "WHO", "ICMR", "Samsung India") directly featured in the story. Return [] if no specific organization or public figure should be taggedâ€”never output bare country names like "India", and ' +
+          '8) tagEntities: up to 4 exact real-world names of specific people, cricket boards/leagues (ONLY for cricket news), or companies/health agencies (e.g. "WHO", "ICMR", "Samsung India") directly featured in the story. Return [] if no specific organization or public figure should be taggedÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Ânever output bare country names like "India", and ' +
           '9) locationQuery: primary country, city, or stadium name related to the story for Instagram location tagging (e.g. "India", "Cape Town", "Mumbai", "Bengaluru"), or "" if none applies.',
         responseMimeType: 'application/json',
         responseSchema: {
@@ -748,7 +755,7 @@ Details: ${snippet}`,
     return data;
   } catch (err) {
     if (err instanceof DailyQuotaExhaustedError) {
-      console.warn('Gemini daily quota exhausted â€” using fallback copy generator so Reel/Post still publishes.');
+      console.warn('Gemini daily quota exhausted ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â using fallback copy generator so Reel/Post still publishes.');
       return buildFallbackNewsCopy(title, snippet, niche);
     }
     throw err;
@@ -911,8 +918,9 @@ async function fetchInstagramAudioForStory({ isSadNews = false, audioSearchQueri
     for (const q of [...new Set(sadQueries)]) {
       for (const audioType of ['music', 'original_sound']) {
         try {
-          const url = new URL(`https://graph.facebook.com/${GRAPH_VERSION}/${igUserId}/ig_audio`);
+          const url = new URL(`https://graph.facebook.com/${GRAPH_VERSION}/ig_audio`);
           url.searchParams.set('audio_type', audioType);
+          url.searchParams.set('user_id', igUserId);
           url.searchParams.set('search_query', q);
           url.searchParams.set('limit', '10');
           url.searchParams.set('access_token', token);
@@ -922,16 +930,18 @@ async function fetchInstagramAudioForStory({ isSadNews = false, audioSearchQueri
 
           if (json.error) {
             console.warn(`ig_audio sad search (${audioType}, "${q}") notice: ${json.error.message}`);
+            if (/permission|not supported|Invalid OAuth|Unknown path/i.test(String(json.error.message || ""))) { throw new InstagramAudioApiFatalError(json.error.message); }
             continue;
           }
 
-          if (Array.isArray(json.data) && json.data.length > 0) {
-            const safeSadTrack = json.data.find(
+          const tracks = Array.isArray(json.audio) ? json.audio : Array.isArray(json.data) ? json.data : [];
+          if (tracks.length > 0) {
+            const safeSadTrack = tracks.find(
               (t) => t.audio_id && !blockedUpbeatPattern.test(String(t.title || ''))
             );
             if (safeSadTrack) {
               console.log(
-                `Sad/war/death story detected â€” selected sad IG audio (${audioType}, query="${q}"): "${safeSadTrack.title || 'Sad Audio'}" by ${safeSadTrack.display_artist || safeSadTrack.ig_username || 'Instagram'} (audio_id=${safeSadTrack.audio_id})`
+                `Sad/war/death story detected ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â selected sad IG audio (${audioType}, query="${q}"): "${safeSadTrack.title || 'Sad Audio'}" by ${safeSadTrack.display_artist || safeSadTrack.ig_username || 'Instagram'} (audio_id=${safeSadTrack.audio_id})`
               );
               return {
                 audio_id: safeSadTrack.audio_id,
@@ -952,8 +962,9 @@ async function fetchInstagramAudioForStory({ isSadNews = false, audioSearchQueri
 
   for (const audioType of ['music', 'original_sound']) {
     try {
-      const url = new URL(`https://graph.facebook.com/${GRAPH_VERSION}/${igUserId}/ig_audio`);
+      const url = new URL(`https://graph.facebook.com/${GRAPH_VERSION}/ig_audio`);
       url.searchParams.set('audio_type', audioType);
+          url.searchParams.set('user_id', igUserId);
       url.searchParams.set('limit', '10');
       url.searchParams.set('access_token', token);
 
@@ -962,11 +973,13 @@ async function fetchInstagramAudioForStory({ isSadNews = false, audioSearchQueri
 
       if (json.error) {
         console.warn(`ig_audio (${audioType}) API notice: ${json.error.message}`);
+        if (/permission|not supported|Invalid OAuth|Unknown path/i.test(String(json.error.message || ""))) { throw new InstagramAudioApiFatalError(json.error.message); }
         continue;
       }
 
-      if (Array.isArray(json.data) && json.data.length > 0 && json.data[0].audio_id) {
-        const topTrack = json.data[0];
+      const tracks = Array.isArray(json.audio) ? json.audio : Array.isArray(json.data) ? json.data : [];
+      if (tracks.length > 0 && tracks[0].audio_id) {
+        const topTrack = tracks[0];
         console.log(
           `Selected #1 top trending Instagram audio (${audioType}): "${topTrack.title || 'Trending Sound'}" by ${topTrack.display_artist || topTrack.ig_username || 'Instagram'} (audio_id=${topTrack.audio_id})`
         );
@@ -996,7 +1009,7 @@ async function renderTransparentReelGraphicsPng(
 
   const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
   try {
-    // Keep ONLY the top-left red logo — completely remove bottom website links
+    // Keep ONLY the top-left red logo Ã¢â‚¬â€ completely remove bottom website links
     const logoOnlyDataUrl = await page.evaluate(async (src) => {
       return new Promise((resolve) => {
         const img = new Image();
@@ -1591,7 +1604,7 @@ async function checkAndPostNews() {
           });
           if (isIplStory(item.title, item.contentSnippet, feedSource.niche)) {
             verifiedHandles = [...new Set([...ALL_IPL_TEAM_HANDLES, ...verifiedHandles])];
-            console.log('IPL story detected â€” tagging @iplt20, @bcci, and all 10 IPL franchises.');
+            console.log('IPL story detected ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â tagging @iplt20, @bcci, and all 10 IPL franchises.');
           }
 
           const locationId = await resolveInstagramLocationId(copy.locationQuery);
@@ -1607,7 +1620,7 @@ async function checkAndPostNews() {
             let isFromStaticImage = false;
             let rawVideoPath = await searchAndDownloadVideo(browser, copy.imageKeyword, copy.cardHeadline);
             if (!rawVideoPath) {
-              console.log(`No title-verified video clip for "${copy.imageKeyword}" â€” falling back to animated photo.`);
+              console.log(`No title-verified video clip for "${copy.imageKeyword}" ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â falling back to animated photo.`);
               const fallbackImg = await searchImageViaPlaywright(browser, copy.imageKeyword, copy.cardHeadline);
               if (fallbackImg) {
                 rawVideoPath = buildMotionClipFromImage(fallbackImg);
@@ -1615,7 +1628,7 @@ async function checkAndPostNews() {
               }
             }
             if (!rawVideoPath) {
-              console.log(`No usable video or verified photo for "${copy.imageKeyword}" â€” skipping.`);
+              console.log(`No usable video or verified photo for "${copy.imageKeyword}" ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â skipping.`);
               continue;
             }
 
@@ -1638,7 +1651,7 @@ async function checkAndPostNews() {
               if (!selectedAudio) {
                 if (fs.existsSync(rawVideoPath)) fs.unlinkSync(rawVideoPath);
                 const reasonLabel = isSadNews ? 'sad Instagram audio' : 'top trending Instagram audio';
-                throw new Error(`No ${reasonLabel} returned from ig_audio API â€” skipping Reel (strictly no royalty-free or silent fallback).`);
+                throw new Error(`No ${reasonLabel} returned from ig_audio API ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â skipping Reel (strictly no royalty-free or silent fallback).`);
               }
             }
 
@@ -1675,7 +1688,7 @@ async function checkAndPostNews() {
             );
 
             if (!articleImageBase64) {
-              console.log(`No vision-verified photo for "${copy.imageKeyword}" â€” skipping.`);
+              console.log(`No vision-verified photo for "${copy.imageKeyword}" ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â skipping.`);
               continue;
             }
             console.log(`Vision-verified photo attached (${copy.imageKeyword}).`);
