@@ -83,7 +83,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add posted-*.json dedup-*.json
+          git add posted-*.json dedup-*.json used-ig-audio.json
           git diff --staged --quiet || git commit -m "Update posted and dedup news state [skip ci]"
           git pull --rebase origin main
           git push origin main
