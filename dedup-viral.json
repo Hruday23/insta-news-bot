@@ -978,5 +978,85 @@
       "we"
     ],
     "posted_at": "2026-12-10T04:11:46.344999+00:00"
+  },
+  {
+    "title": "US House passes ban on government officials buying stocks - Reuters",
+    "canonical_url": "https://news.google.com/rss/articles/cbmiqwfbvv95cuxqt0uwwf9hegl3dg0waky4nvotbufqqk10v0jommrjz3rwy1llvezfaedrzuo2svqwyxhjwnk1wuxbqm5hrtjuogoywuxxb2hjymr6zl9muu5my0g5y2dnwtfwanz6zknxwhbqcudxu3dkyjvbdghdlvladmlaswt3age3mupwq19odw00whv6thvwyzzjwxrjeu0wzupmqkhdrjjnx3jpmgdksjg",
+    "norm_title": "us house passes ban government officials buying stocks",
+    "fingerprint": "7da1a8e7e715e8be",
+    "title_tokens": [
+      "ban",
+      "buying",
+      "government",
+      "house",
+      "officials",
+      "passes",
+      "stocks",
+      "us"
+    ],
+    "tokens": [
+      "ban",
+      "bill",
+      "buying",
+      "government",
+      "house",
+      "limit",
+      "officials",
+      "out",
+      "passes",
+      "reuters",
+      "running",
+      "stock",
+      "stocks",
+      "time",
+      "trading",
+      "us",
+      "washington"
+    ],
+    "posted_at": "2026-12-10T06:07:24.587316+00:00"
+  },
+  {
+    "title": "Nipah virus kills five in India, puts nearly 700 in quarantine — what makes it so deadly? - CNBC",
+    "canonical_url": "https://news.google.com/rss/articles/cbmie0fvx3lxte02mhzvynjledjfahq4sen4dvblqk91v2z5shntm2dqc2jvbllqnfdltwwywmjlehfmymnyrwzpx2lztxi3agrkz1zhsunna2s2zzbfq1g1r2nnd3jcazfjthryevu1x2tboxzmbdbxu2lndwv4tfvfq2y1sdibgafbvv95cuxnnnnsegzktfpjanz3wxvsrzjhtkuzbmpwz0ftdeiznmxqnzz6aujibhdnbehnmmizou13ym9knwnzec14wwxvzevob3flb1nprkvwy19rm21pnej6u0czqmswdjfzuxgyrtr1we1yzerhwejmshjtmwnfd0lbzlj4aw",
+    "norm_title": "nipah virus kills five india puts nearly 700 quarantine what makes so deadly",
+    "fingerprint": "5c8345a648e2602a",
+    "title_tokens": [
+      "700",
+      "deadly",
+      "five",
+      "india",
+      "kills",
+      "makes",
+      "nearly",
+      "nipah",
+      "puts",
+      "quarantine",
+      "so",
+      "virus",
+      "what"
+    ],
+    "tokens": [
+      "700",
+      "cases",
+      "cnbc",
+      "deadly",
+      "five",
+      "hindu",
+      "india",
+      "kills",
+      "makes",
+      "nearly",
+      "nipa",
+      "nipah",
+      "puts",
+      "quarantine",
+      "so",
+      "spread",
+      "stop",
+      "telangana",
+      "virus",
+      "what"
+    ],
+    "posted_at": "2026-12-10T06:14:42.035010+00:00"
   }
 ]
