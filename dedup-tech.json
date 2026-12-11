@@ -1650,5 +1650,82 @@
       "versions"
     ],
     "posted_at": "2026-12-11T01:35:13.974672+00:00"
+  },
+  {
+    "title": "Critical Windows vulnerability is under mass exploitation by a hacker free-for-all - Ars Technica",
+    "canonical_url": "https://news.google.com/rss/articles/cbmiwgfbvv95cuxqrnrvdnzrn25bclettwdbt043njn5rnuwuee5wtrvynjiullnv0dnanbhtg9uohjysvlcrv94ejnwbwhyznzjt0njcwzwns1nt0rjd3oyazzhrnixrw5cewpcqjvpatjuekzzevznyjq3q2pbcvfoz3q0wnjovxhfvdewwhheywtzyjz2qm9huhdous1ttnrltghnawhebk80aw12t2rxvkjkbs1bmlnzvvo5ntu4celxsgfbuf9qeflpuq",
+    "norm_title": "critical windows vulnerability under mass exploitation hacker free all",
+    "fingerprint": "83eb9ccaba4a39a8",
+    "title_tokens": [
+      "all",
+      "critical",
+      "exploitation",
+      "free",
+      "hacker",
+      "mass",
+      "under",
+      "vulnerability",
+      "windows"
+    ],
+    "tokens": [
+      "142748",
+      "2026",
+      "all",
+      "ars",
+      "critical",
+      "cve",
+      "exploitation",
+      "free",
+      "hacker",
+      "iis",
+      "mass",
+      "nemesiis",
+      "servers",
+      "targets",
+      "technica",
+      "under",
+      "vulnerability",
+      "windows"
+    ],
+    "posted_at": "2026-12-11T03:03:17.165211+00:00"
+  },
+  {
+    "title": "Xiaomi 18 launches as compact flagship with two 200 MP Leica cameras - Notebookcheck",
+    "canonical_url": "https://news.google.com/rss/articles/cbmiswfbvv95cuxougk2cnpny1rfrtzytvu3qk9squgznvzlzki3azhrvnbfcxjnrf9iellxzvp1q0jabzdvvudleudcuhpmx2tnwfptbmtsdtvqmhjmnu9yeej2yutty0h2wvfkwxdfz0dwnehyaezzrefxse54c0vjmw8zu0zwwtnqzhm5rzaytnn5we1sbjriowtjqs1xbutoofndswddndbvx0fdrnz3vwcydhy3a2wzbjz0zw",
+    "norm_title": "xiaomi 18 launches compact flagship two 200 mp leica cameras",
+    "fingerprint": "5270e0a2b5677849",
+    "title_tokens": [
+      "18",
+      "200",
+      "cameras",
+      "compact",
+      "flagship",
+      "launches",
+      "leica",
+      "mp",
+      "two",
+      "xiaomi"
+    ],
+    "tokens": [
+      "18",
+      "200",
+      "250",
+      "battery",
+      "cameras",
+      "chip",
+      "compact",
+      "flagship",
+      "goes",
+      "launches",
+      "leica",
+      "mah",
+      "mp",
+      "notebookcheck",
+      "official",
+      "same",
+      "two",
+      "xiaomi"
+    ],
+    "posted_at": "2026-12-11T03:07:58.778638+00:00"
   }
 ]
