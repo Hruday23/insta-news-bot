@@ -1807,5 +1807,84 @@
       "xiaomi"
     ],
     "posted_at": "2026-12-11T06:08:43.276248+00:00"
+  },
+  {
+    "title": "Microsoft issues emergency fix for critical flaw under active attack - Reuters",
+    "canonical_url": "https://news.google.com/rss/articles/cbmirgfbvv95cuxpqtk5b2dvsxv3t0loa0xlskdiqm44t2uwmxppqxvwvgfjdxhlaktuvhd2ekp6s0xvwkzkymleaxrmq1pxbhfft0j2uxjxmdhgmf8wqklwec1jcflltupfbktzbnfnlu5ounq5czh4sm1wwdbhyvdszm1zq204avvksu10yvlkvnppqs1uenc1cezuce45mlbobupstulywvztaxcyuvljy19vvflqwnc",
+    "norm_title": "microsoft issues emergency fix critical flaw under active attack",
+    "fingerprint": "aa2bcb47c3e5c56e",
+    "title_tokens": [
+      "active",
+      "attack",
+      "critical",
+      "emergency",
+      "fix",
+      "flaw",
+      "issues",
+      "microsoft",
+      "under"
+    ],
+    "tokens": [
+      "142748",
+      "2026",
+      "active",
+      "asp",
+      "attack",
+      "critical",
+      "cve",
+      "emergency",
+      "explo",
+      "exploitation",
+      "fix",
+      "flaw",
+      "issues",
+      "keys",
+      "machine",
+      "microsoft",
+      "nemesiis",
+      "net",
+      "reuters",
+      "sophos",
+      "targets",
+      "under"
+    ],
+    "posted_at": "2026-12-11T09:06:20.118018+00:00"
+  },
+  {
+    "title": "The Game Awards 2026: Kratos Returns in New God of War Laufey Trailer - IMDb",
+    "canonical_url": "https://news.google.com/rss/articles/cbmiz0fvx3lxtfbuagloaxdcv01pzy1kr2hxvxjzoho5ougxyu5kymj1utj6twhtzuzxyuh0chhjwnrgckvnt0peanpty0himnpfvvzkuhhycfhqqmtodmfetxlgc2xlowhsawhxwda5rza",
+    "norm_title": "game awards 2026 kratos returns god war laufey trailer",
+    "fingerprint": "b09c25ca9453ba53",
+    "title_tokens": [
+      "2026",
+      "awards",
+      "game",
+      "god",
+      "kratos",
+      "laufey",
+      "returns",
+      "trailer",
+      "war"
+    ],
+    "tokens": [
+      "2026",
+      "awards",
+      "blo",
+      "deadly",
+      "faye",
+      "game",
+      "god",
+      "imdb",
+      "kratos",
+      "laufey",
+      "magic",
+      "playstation",
+      "returns",
+      "showcases",
+      "story",
+      "trailer",
+      "war"
+    ],
+    "posted_at": "2026-12-11T09:21:06.871958+00:00"
   }
 ]
