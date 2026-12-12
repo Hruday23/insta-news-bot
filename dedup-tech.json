@@ -2546,5 +2546,51 @@
       "surprise"
     ],
     "posted_at": "2026-12-12T09:42:56.382796+00:00"
+  },
+  {
+    "title": "Wheatish - ELLE India",
+    "canonical_url": "https://news.google.com/rss/articles/cbmivefvx3lxte10skpselrxtnu0qutuy1dsz3zuejz0ag5auerveg53svrptvrpanm0tjdiuhhiu3dloxo2ew44rkjyaktznkx4etk4m1z1qjdecudqna",
+    "norm_title": "wheatish",
+    "fingerprint": "b05c30f2d309a7d9",
+    "title_tokens": [
+      "wheatish"
+    ],
+    "tokens": [
+      "wheatish"
+    ],
+    "posted_at": "2026-12-12T12:03:13.777772+00:00"
+  },
+  {
+    "title": "U&i Wraps Up 2026 With Five New Lifestyle Tech Gadgets, Prices Start At ₹649. - TRIPURA STAR NEWS",
+    "canonical_url": "https://news.google.com/rss/articles/cbmitgfbvv95cuxny1i5uzdqcgwzdxq0ykvfthg4bjhkuvzgefiwbnnxrjdqodzoswzzahbzqk9atgi2auxvnddineh3qmuwr0pvcehjnzvxovzlnexcsuuzc2oxznffuhqzttqzevptcvdut2luuuruu2hmcko1u25arg5zexpueun5zlbcemg2ukxsugr2qwy0avzinefunjzlsex3c2j1yjatcw1uvulxnm5gnxq3si0zzjjfdm85dw",
+    "norm_title": "wraps up 2026 five lifestyle tech gadgets prices start 649",
+    "fingerprint": "9cd2b6f373a67d6e",
+    "title_tokens": [
+      "2026",
+      "649",
+      "five",
+      "gadgets",
+      "lifestyle",
+      "prices",
+      "start",
+      "tech",
+      "up",
+      "wraps"
+    ],
+    "tokens": [
+      "2026",
+      "649",
+      "five",
+      "gadgets",
+      "lifestyle",
+      "prices",
+      "star",
+      "start",
+      "tech",
+      "tripura",
+      "up",
+      "wraps"
+    ],
+    "posted_at": "2026-12-12T12:08:47.846885+00:00"
   }
 ]
