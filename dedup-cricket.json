@@ -1982,5 +1982,64 @@
       "year"
     ],
     "posted_at": "2026-12-13T08:05:49.251350+00:00"
+  },
+  {
+    "title": "Phase 1 of ticket sales for CWC 2027 opens on 14 December - ICC",
+    "canonical_url": "https://news.google.com/rss/articles/cbmiyafbvv95cuxotuwwckxfrml0a1rqdeqzoutuvxfxlwfmyjhkbg1ztkhhttftyxznckfjovpxbtjubugxshm4ynj0v093vzvilvjqaudfckvjx3nnelzdq0jrrw1nvxy5ung1ykh1dxz4tzfawmdprlhwsdncqu45ves2d1dmmuw3qljlngr4wfnjwnhtzm91q0zhczlysvqtdhlvcmg4n3o4smzxb2hnb1jnylbca01jtxbiqms5x2ptvjg3duitztm2owjwvmixmw",
+    "norm_title": "phase ticket sales cwc 2027 opens 14 december",
+    "fingerprint": "c5b2b865861f9d7d",
+    "title_tokens": [
+      "14",
+      "2027",
+      "cwc",
+      "december",
+      "opens",
+      "phase",
+      "sales",
+      "ticket"
+    ],
+    "tokens": [
+      "14",
+      "2027",
+      "cwc",
+      "december",
+      "icc",
+      "opens",
+      "phase",
+      "sales",
+      "ticket"
+    ],
+    "posted_at": "2026-12-13T11:03:00.512376+00:00"
+  },
+  {
+    "title": "IPL Auction: With Mitchell Marsh pulling out, LSG’s plans hit - The Indian Express",
+    "canonical_url": "https://news.google.com/rss/articles/cbmivgfbvv95cuxqegrxqjnwq0rkoundcvlrz3dvss1nn3z0ewwyyu5tbwdjyufqrg9nckjsyxdxuejwcxy4u2hkz3rwmg1anvfix1kttkn2nv9xrwjmtloxbs1yu0zln19wuulyueztb25ttffire0xvwxkynp0d0jhz2fnzhhvdu1tn2hlzkvnb3pmcwjwcwlgd0dmdkhyew5or095a2dmzg1tehruu0naski2ujbnwngwtnhlms15zkjpvdiwz0n30gheaufvx3lxte1fqwq1ngduaktowmvcvvhfdf9kt3n0x3htmvfxnlfknw5takxqy0rmympkmuq2evp5a3pcyw45rzjrqk4zbxreqnfeugjsvfzjnwjfuflizujua2vlwkpemzdxtl9xyw5ux2poswg3d0dgdzjasvbwnjjzcgrmqzzqwti1vxvkdutlu09pdk9vu1c4m09tquvubhe4ze9vdgdzu0vurk12sgvod1nla2jplthemw82u25rdgywvm4zcwgylvu",
+    "norm_title": "ipl auction mitchell marsh pulling out lsg plans hit",
+    "fingerprint": "6175d40c5ec47a98",
+    "title_tokens": [
+      "auction",
+      "hit",
+      "ipl",
+      "lsg",
+      "marsh",
+      "mitchell",
+      "out",
+      "plans",
+      "pulling"
+    ],
+    "tokens": [
+      "auction",
+      "express",
+      "hit",
+      "indian",
+      "ipl",
+      "lsg",
+      "marsh",
+      "mitchell",
+      "out",
+      "plans",
+      "pulling"
+    ],
+    "posted_at": "2026-12-13T11:04:49.692866+00:00"
   }
 ]
