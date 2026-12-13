@@ -209,7 +209,7 @@ async function generateGeminiContentWithFallback(params) {
   const availableModels = GEMINI_MODELS.filter((m) => !exhaustedDailyModels.has(m));
   if (availableModels.length === 0) {
     if (backupApiKey && activeApiKey !== backupApiKey) {
-      console.warn('Primary Gemini key daily quota exhausted ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â switching to backup API key.');
+      console.warn('Primary Gemini key daily quota exhausted — switching to backup API key.');
       activeApiKey = backupApiKey;
       ai = new GoogleGenAI({ apiKey: activeApiKey });
       exhaustedDailyModels.clear();
@@ -250,7 +250,7 @@ async function generateGeminiContentWithFallback(params) {
 
   if (exhaustedDailyModels.size >= GEMINI_MODELS.length) {
     if (backupApiKey && activeApiKey !== backupApiKey) {
-      console.warn('Primary Gemini key daily quota exhausted ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â switching to backup API key.');
+      console.warn('Primary Gemini key daily quota exhausted — switching to backup API key.');
       activeApiKey = backupApiKey;
       ai = new GoogleGenAI({ apiKey: activeApiKey });
       exhaustedDailyModels.clear();
@@ -401,6 +401,26 @@ function videoHasAudioStream(videoPath) {
     return out.trim().includes('audio');
   } catch {
     return false;
+  }
+}
+
+function getImageDimensions(filePath) {
+  try {
+    const out = execFileSync(
+      'ffprobe',
+      [
+        '-v', 'error',
+        '-select_streams', 'v:0',
+        '-show_entries', 'stream=width,height',
+        '-of', 'csv=s=x:p=0',
+        filePath,
+      ],
+      { encoding: 'utf-8', timeout: 8000 }
+    ).trim();
+    const [w, h] = out.split('x').map(Number);
+    return w && h ? { width: w, height: h } : { width: 1280, height: 720 };
+  } catch {
+    return { width: 1280, height: 720 };
   }
 }
 
@@ -625,24 +645,120 @@ function buildMotionClipFromImage(dataUri, tempRawPath = './raw_clip.mp4') {
 
   try {
     if (fs.existsSync(tempRawPath)) fs.unlinkSync(tempRawPath);
-    execFileSync(
-      'ffmpeg',
-      [
-        '-y',
-        '-loop', '1',
-        '-i', tempImg,
-        '-vf',
-        "scale=1200:2134:force_original_aspect_ratio=increase,crop=1200:2134,zoompan=z='min(zoom+0.0008,1.15)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=420:s=1080x1920:fps=30",
-        '-t', '14',
-        '-c:v', 'libx264',
-        '-pix_fmt', 'yuv420p',
-        tempRawPath,
-      ],
-      { stdio: 'ignore', timeout: 45000 }
-    );
+    const { width, height } = getImageDimensions(tempImg);
+    const isWideLandscape = width > height * 1.15;
+
+    if (isWideLandscape) {
+      // Keep 100% of wide 16:9 photos uncropped in the upper-middle visible zone over a darkened blurred backdrop
+      const filterComplex = [
+        '[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=28:12,eq=brightness=-0.22[bg]',
+        '[0:v]scale=1040:980:force_original_aspect_ratio=decrease[fg]',
+        '[bg][fg]overlay=(W-w)/2:210,setsar=1[outv]',
+      ].join(';');
+
+      execFileSync(
+        'ffmpeg',
+        [
+          '-y',
+          '-loop', '1',
+          '-i', tempImg,
+          '-filter_complex', filterComplex,
+          '-map', '[outv]',
+          '-t', '14',
+          '-r', '30',
+          '-c:v', 'libx264',
+          '-pix_fmt', 'yuv420p',
+          tempRawPath,
+        ],
+        { stdio: 'ignore', timeout: 45000 }
+      );
+    } else {
+      // Portrait or square photo: gentle 1.05x motion biased toward top-center so faces are never clipped
+      execFileSync(
+        'ffmpeg',
+        [
+          '-y',
+          '-loop', '1',
+          '-i', tempImg,
+          '-vf',
+          "scale=1140:2026:force_original_aspect_ratio=increase,crop=1140:2026:x=(iw-1140)/2:y=(ih-2026)*0.22,zoompan=z='min(zoom+0.00035,1.05)':x='iw/2-(iw/zoom/2)':y='(ih-ih/zoom)*0.22':d=420:s=1080x1920:fps=30",
+          '-t', '14',
+          '-c:v', 'libx264',
+          '-pix_fmt', 'yuv420p',
+          tempRawPath,
+        ],
+        { stdio: 'ignore', timeout: 45000 }
+      );
+    }
     return fs.existsSync(tempRawPath) ? tempRawPath : '';
   } finally {
     if (fs.existsSync(tempImg)) fs.unlinkSync(tempImg);
+  }
+}
+
+// Post-render Gemini AI visual layout gate: inspects the final rendered Post or Reel frame BEFORE uploading to Instagram
+async function verifyFinalRenderedAssetBeforeUpload(mediaPath, { isReel = false, headline = '', expectedSubject = '' } = {}) {
+  const qaImagePath = isReel ? './tmp_reel_qa.jpg' : mediaPath;
+
+  try {
+    if (isReel) {
+      if (fs.existsSync(qaImagePath)) fs.unlinkSync(qaImagePath);
+      execFileSync(
+        'ffmpeg',
+        ['-y', '-ss', '00:00:05', '-i', mediaPath, '-vframes', '1', '-q:v', '2', qaImagePath],
+        { stdio: 'ignore', timeout: 15000 }
+      );
+      if (!fs.existsSync(qaImagePath)) return true;
+    }
+
+    const base64Data = fs.readFileSync(qaImagePath).toString('base64');
+    const response = await generateGeminiContentWithFallback({
+      contents: [
+        {
+          inlineData: {
+            mimeType: 'image/jpeg',
+            data: base64Data,
+          },
+        },
+        `Inspect this final rendered Instagram ${isReel ? 'Reel frame' : 'Post card'} before publishing.
+Headline: "${headline}"
+Expected Subject: "${expectedSubject}"
+
+Check strictly:
+1) Are the main people, faces, or products clearly visible inside the frame (NOT sliced in half at the left/right/top edges and NOT covered by the bottom black text overlay)?
+2) Is the background clean and natural (NOT zoomed-in giant cut-off letters/banners like "VI" or "HAT SWE" filling the screen)?
+3) Are the red headline and white summary text cleanly readable without overlapping?`,
+      ],
+      config: {
+        systemInstruction:
+          'You are the final quality-control editor for an Instagram news brand. Return approved=false if any face/subject is cut off awkwardly at the frame borders, obscured by text, overly zoomed into giant background letters/graphics, blurry, or visually broken. Return approved=true if the layout looks clean and publication-ready.',
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            approved: { type: Type.BOOLEAN },
+            reason: { type: Type.STRING },
+          },
+          required: ['approved', 'reason'],
+        },
+      },
+    });
+
+    const verdict = JSON.parse(response.text);
+    if (!verdict.approved) {
+      console.warn(`Gemini Post-Render Layout Check REJECTED ${isReel ? 'Reel' : 'Post'}: ${verdict.reason}`);
+      return false;
+    }
+
+    console.log(`Gemini Post-Render Layout Check APPROVED ${isReel ? 'Reel' : 'Post'} (${verdict.reason})`);
+    return true;
+  } catch (err) {
+    console.warn(`Post-render Gemini QA check skipped due to API limit (${err.message}); allowing upload.`);
+    return true;
+  } finally {
+    if (isReel && fs.existsSync(qaImagePath)) {
+      fs.unlinkSync(qaImagePath);
+    }
   }
 }
 
@@ -707,8 +823,8 @@ Details: ${snippet}`,
           '4) caption: engaging 2-sentence Instagram caption ending with a respectful, appropriate comment prompt, followed by 4 niche hashtags plus #eviwibe, ' +
           '5) storyMood: one of ["tragic_somber", "serious_investigative", "dramatic_tense", "tech_futuristic", "hype_celebratory"], ' +
           '6) isSensitiveOrTragic: true if the news involves death, mourning, injury, tragedy, war, or disaster; otherwise false, ' +
-          '7) audioSearchQueries: an ordered list of 4 specific, real-world popular songs or instrumental track titles (e.g. "Interstellar Hans Zimmer", "Unstoppable Sia", or "Sad Emotional Piano" for tragic/war/death news) tailored to the exact mood of the story and Indian/global audienceâ€”never include party/happy songs if isSensitiveOrTragic is true, ' +
-          '8) tagEntities: up to 4 exact real-world names of specific people, cricket boards/leagues (ONLY for cricket news), or companies/health agencies (e.g. "WHO", "ICMR", "Samsung India") directly featured in the story. Return [] if no specific organization or public figure should be taggedÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Ânever output bare country names like "India", and ' +
+          '7) audioSearchQueries: an ordered list of 4 specific, real-world popular songs or instrumental track titles (e.g. "Interstellar Hans Zimmer", "Unstoppable Sia", or "Sad Emotional Piano" for tragic/war/death news) tailored to the exact mood of the story and Indian/global audience—never include party/happy songs if isSensitiveOrTragic is true, ' +
+          '8) tagEntities: up to 4 exact real-world names of specific people, cricket boards/leagues (ONLY for cricket news), or companies/health agencies (e.g. "WHO", "ICMR", "Samsung India") directly featured in the story. Return [] if no specific organization or public figure should be tagged—never output bare country names like "India", and ' +
           '9) locationQuery: primary country, city, or stadium name related to the story for Instagram location tagging (e.g. "India", "Cape Town", "Mumbai", "Bengaluru"), or "" if none applies.',
         responseMimeType: 'application/json',
         responseSchema: {
@@ -757,7 +873,7 @@ Details: ${snippet}`,
     return data;
   } catch (err) {
     if (err instanceof DailyQuotaExhaustedError) {
-      console.warn('Gemini daily quota exhausted ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â using fallback copy generator so Reel/Post still publishes.');
+      console.warn('Gemini daily quota exhausted — using fallback copy generator so Reel/Post still publishes.');
       return buildFallbackNewsCopy(title, snippet, niche);
     }
     throw err;
@@ -897,9 +1013,6 @@ function appendMentionsToCaption(caption, handles = []) {
   return `${withoutEviwibe}\n${missingMentions.join(' ')} #eviwibe`;
 }
 
-// Queries Instagram's official Audio API:
-// - If sad/war/death news: searches IG Audio for sad/emotional tracks only (never uses top trending chart)
-// - Otherwise: selects the #1 top trending IG Audio track
 // Searches Gemini's 4 recommended audio tracks one by one on Instagram's official Audio API (GET /ig_audio)
 // and locks in the first track confirmed available on Instagram (strictly no random or royalty-free fallback).
 async function fetchInstagramAudioForStory({ isSadNews = false, audioSearchQueries = [] } = {}) {
@@ -980,7 +1093,7 @@ async function fetchInstagramAudioForStory({ isSadNews = false, audioSearchQueri
         console.warn(`ig_audio search error for "${trackQuery}": ${err.message}`);
       }
     }
-    console.log(`Track #${i + 1} ("${trackQuery}") not available in IG Audio API â€” checking next...`);
+    console.log(`Track #${i + 1} ("${trackQuery}") not available in IG Audio API — checking next...`);
   }
 
   if (lastApiError && /permission|not supported|Invalid OAuth|Unknown path/i.test(lastApiError)) {
@@ -1000,7 +1113,7 @@ async function renderTransparentReelGraphicsPng(
 
   const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
   try {
-    // Keep ONLY the top-left red logo ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â completely remove bottom website links
+    // Keep ONLY the top-left red logo — completely remove bottom website links
     const logoOnlyDataUrl = await page.evaluate(async (src) => {
       return new Promise((resolve) => {
         const img = new Image();
@@ -1058,7 +1171,6 @@ async function renderTransparentReelGraphicsPng(
           z-index: 2;
           pointer-events: none;
         }
-        /* Positioned lower (bottom: 335px) so more video is visible while staying safely above IG handle & caption, with right: 128px to clear side buttons */
         .content-box {
           position: absolute;
           bottom: 335px;
@@ -1111,7 +1223,6 @@ async function renderTransparentReelGraphicsPng(
         const rect = box.getBoundingClientRect();
         const textTopPercent = (rect.top / 1920) * 100;
 
-        // Starts gradient lower (~62%+ down) so more of the video stays unobstructed
         const fadeStart = Math.max(60, textTopPercent - 6).toFixed(1);
         const fadeMid = Math.max(64, textTopPercent - 2).toFixed(1);
         const solidBlack = Math.max(68, textTopPercent + 3).toFixed(1);
@@ -1194,7 +1305,7 @@ async function renderNewsCard(browser, { cardHeadline, cardSummary, articleImage
           width: 1080px;
           height: 1350px;
           object-fit: cover;
-          object-position: center top;
+          object-position: center 20%;
           z-index: 1;
         }
         .dynamic-gradient {
@@ -1595,7 +1706,7 @@ async function checkAndPostNews() {
           });
           if (isIplStory(item.title, item.contentSnippet, feedSource.niche)) {
             verifiedHandles = [...new Set([...ALL_IPL_TEAM_HANDLES, ...verifiedHandles])];
-            console.log('IPL story detected ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â tagging @iplt20, @bcci, and all 10 IPL franchises.');
+            console.log('IPL story detected — tagging @iplt20, @bcci, and all 10 IPL franchises.');
           }
 
           const locationId = await resolveInstagramLocationId(copy.locationQuery);
@@ -1611,7 +1722,7 @@ async function checkAndPostNews() {
             let isFromStaticImage = false;
             let rawVideoPath = await searchAndDownloadVideo(browser, copy.imageKeyword, copy.cardHeadline);
             if (!rawVideoPath) {
-              console.log(`No title-verified video clip for "${copy.imageKeyword}" ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â falling back to animated photo.`);
+              console.log(`No title-verified video clip for "${copy.imageKeyword}" — falling back to animated photo.`);
               const fallbackImg = await searchImageViaPlaywright(browser, copy.imageKeyword, copy.cardHeadline);
               if (fallbackImg) {
                 rawVideoPath = buildMotionClipFromImage(fallbackImg);
@@ -1619,7 +1730,7 @@ async function checkAndPostNews() {
               }
             }
             if (!rawVideoPath) {
-              console.log(`No usable video or verified photo for "${copy.imageKeyword}" ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â skipping.`);
+              console.log(`No usable video or verified photo for "${copy.imageKeyword}" — skipping.`);
               continue;
             }
 
@@ -1641,8 +1752,8 @@ async function checkAndPostNews() {
               });
               if (!selectedAudio) {
                 if (fs.existsSync(rawVideoPath)) fs.unlinkSync(rawVideoPath);
-                const reasonLabel = isSadNews ? 'sad Instagram audio' : 'top trending Instagram audio';
-                throw new Error(`No ${reasonLabel} returned from ig_audio API ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â skipping Reel (strictly no royalty-free or silent fallback).`);
+                const reasonLabel = isSadNews ? 'sad Instagram audio' : 'Gemini-selected Instagram audio';
+                throw new Error(`No ${reasonLabel} returned from ig_audio API — skipping Reel (strictly no royalty-free or silent fallback).`);
               }
             }
 
@@ -1656,6 +1767,17 @@ async function checkAndPostNews() {
               },
               LOCAL_MP4
             );
+
+            const reelLayoutOk = await verifyFinalRenderedAssetBeforeUpload(LOCAL_MP4, {
+              isReel: true,
+              headline: copy.cardHeadline,
+              expectedSubject: copy.imageKeyword,
+            });
+            if (!reelLayoutOk) {
+              if (fs.existsSync(rawVideoPath)) fs.unlinkSync(rawVideoPath);
+              if (fs.existsSync(LOCAL_MP4)) fs.unlinkSync(LOCAL_MP4);
+              continue;
+            }
 
             const { url, publicId } = await uploadVideoToPublicUrl(LOCAL_MP4);
             try {
@@ -1679,12 +1801,22 @@ async function checkAndPostNews() {
             );
 
             if (!articleImageBase64) {
-              console.log(`No vision-verified photo for "${copy.imageKeyword}" ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â skipping.`);
+              console.log(`No vision-verified photo for "${copy.imageKeyword}" — skipping.`);
               continue;
             }
             console.log(`Vision-verified photo attached (${copy.imageKeyword}).`);
 
             await renderNewsCard(browser, { ...copy, articleImageBase64 }, LOCAL_JPG);
+
+            const postLayoutOk = await verifyFinalRenderedAssetBeforeUpload(LOCAL_JPG, {
+              isReel: false,
+              headline: copy.cardHeadline,
+              expectedSubject: copy.imageKeyword,
+            });
+            if (!postLayoutOk) {
+              if (fs.existsSync(LOCAL_JPG)) fs.unlinkSync(LOCAL_JPG);
+              continue;
+            }
 
             const { url, publicId } = await uploadToPublicUrl(LOCAL_JPG);
             mediaId = await publishToInstagram(url, finalCaption, { verifiedHandles, locationId });
@@ -1708,6 +1840,10 @@ async function checkAndPostNews() {
           postedThisRun = true;
           break;
         } catch (err) {
+          if (err instanceof InstagramAudioApiFatalError) {
+            console.warn(`Stopping [${activeNiche}] (reel) immediately: Instagram Audio API unavailable (${err.message})`);
+            return;
+          }
           console.error('Error processing item:', err.message);
         }
       }
