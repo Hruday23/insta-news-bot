@@ -3078,5 +3078,83 @@
       "whiskey"
     ],
     "posted_at": "2026-12-13T10:54:16.870100+00:00"
+  },
+  {
+    "title": "OpenAI is making AI gadget with no screen, all your questions answered in 10 points - India Today",
+    "canonical_url": "https://news.google.com/rss/articles/cbmi4wfbvv95cuxpotjld3dvudf3a3dzv3hvnfvxu2myu256rgxpq21iowwytmizsufzedeyuvpwddlgrzvtzkszb0fwm3btceftzte5qvvonzdfvhnpvgdqbtgxv0fdewh4nmhxt3zxc0xiajm2wjlwofjyr1lpngvmcdnyr0jux2fznnnwsznfq29fml8ytu9rn1ndteiwzw44z2xhqkq3v3rebdlpavpmburpbwtfylqxmwjjn1jvv3g1sxjxcvnmoxbcn3jqa3nquvnmrmkwcmfjwmlxrgtsb3zhr2p2vw8xmwdgudib6afbvv95cuxoc044rmljvu5foetzdkplnnrmrkrcvgl5bvgzbi1oqwt1dtd6exjkeed2mwf0vvm0vdzfazbqbtdqmgw2nmjwquzyq2fva2xiblmtmu5im2ludnfzefjxc1noclnvzxnysnzivnhvbm9jduxouhlja3vtcwxvwnhmr1r2r1v5q0jmeddirxflunm4ykhomxptqzziemthrjhscm5zwflmbwtymwp2ogz5wwjquk52uhp2ow9zsmg0s2diu1q2u3lovudhcuc2x1lzaw8yse1hmeixqknwnzdenez2afp6rxho",
+    "norm_title": "openai making ai gadget no screen all your questions answered 10 points",
+    "fingerprint": "ca0ca2024ce43d0d",
+    "title_tokens": [
+      "10",
+      "ai",
+      "all",
+      "answered",
+      "gadget",
+      "making",
+      "no",
+      "openai",
+      "points",
+      "questions",
+      "screen",
+      "your"
+    ],
+    "tokens": [
+      "10",
+      "ai",
+      "all",
+      "answered",
+      "gadget",
+      "india",
+      "making",
+      "no",
+      "openai",
+      "points",
+      "questions",
+      "screen",
+      "your"
+    ],
+    "posted_at": "2026-12-13T15:34:36.615804+00:00"
+  },
+  {
+    "title": "Week in review: Microsoft rushes fix for new IIS flaw under attack, HCP Terraform breached - Help Net Security",
+    "canonical_url": "https://news.google.com/rss/articles/cbmizafbvv95cuxnmmluevfkwnpfm1l0wtfuowlhm05ut2lfuwn6z3uxswpimhp0wfpmczd2ngrewen2n3nnq25wcjc1eefotgj3rwpxlu04nhrmotjsekthev9zbmzix3jjc0p3ynr6b19jwufrr21qwm82odlgu2c5ufvdzdb3tggwczjxrzlfvkvathhathqzs25orwhsvv83ewrpltexotk2v2rwd21stnlomuxrrjnete1katz6lue3vznpt3m4te9snujebvvcetd0ahi",
+    "norm_title": "review microsoft rushes fix iis flaw under attack hcp terraform breached",
+    "fingerprint": "1bc9d3827893854b",
+    "title_tokens": [
+      "attack",
+      "breached",
+      "fix",
+      "flaw",
+      "hcp",
+      "iis",
+      "microsoft",
+      "review",
+      "rushes",
+      "terraform",
+      "under"
+    ],
+    "tokens": [
+      "142748",
+      "2026",
+      "attack",
+      "breached",
+      "cve",
+      "exploitation",
+      "fix",
+      "flaw",
+      "hcp",
+      "help",
+      "iis",
+      "microsoft",
+      "nemesiis",
+      "net",
+      "review",
+      "rushes",
+      "security",
+      "targets",
+      "terraform",
+      "under"
+    ],
+    "posted_at": "2026-12-13T15:39:48.029421+00:00"
   }
 ]
