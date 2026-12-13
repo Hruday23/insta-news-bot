@@ -429,7 +429,7 @@ async function isValidDecodedImage(page, dataUri) {
   return await page.evaluate(async (src) => {
     return new Promise((resolve) => {
       const img = new Image();
-      img.onload = () => resolve(img.naturalWidth >= 800 && img.naturalHeight >= 600);
+      img.onload = () => resolve(img.naturalWidth >= 600 && img.naturalHeight >= 400);
       img.onerror = () => resolve(false);
       img.src = src;
     });
@@ -476,7 +476,7 @@ Does this image accurately match the headline and show the expected subject (not
     }
     return Boolean(verdict.match);
   } catch (err) {
-    console.warn('Vision check skipped due to API quota; accepting high-res candidate:', err.message);
+    console.warn('Vision check skipped due to API quota; accepting candidate:', err.message);
     return true;
   }
 }
@@ -502,6 +502,64 @@ function verifyVideoTitleMatchesSubject(videoTitle = '', headline = '', expected
   return matchCount >= Math.min(2, uniqueTokens.length);
 }
 
+// Step 1: Extract the real editorial og:image directly from the news article URL (zero random Bing wallpapers!)
+async function fetchEditorialImageFromArticle(browser, articleUrl, headline, expectedSubject) {
+  if (!articleUrl) return '';
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 800 },
+    userAgent:
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+  });
+
+  try {
+    await page.goto(articleUrl, { waitUntil: 'domcontentloaded', timeout: 14000 });
+    await page.waitForTimeout(1800);
+
+    const ogImageUrl = await page.evaluate(() => {
+      const selectors = [
+        'meta[property="og:image"]',
+        'meta[name="twitter:image"]',
+        'meta[property="og:image:secure_url"]',
+        'article img',
+      ];
+      for (const sel of selectors) {
+        const el = document.querySelector(sel);
+        if (!el) continue;
+        const src = el.tagName === 'META' ? el.getAttribute('content') : el.getAttribute('src');
+        if (src && src.startsWith('http') && !/google|gstatic|logo|favicon|avatar|icon|placeholder/i.test(src)) {
+          return src;
+        }
+      }
+      return '';
+    });
+
+    if (!ogImageUrl) return '';
+
+    const response = await page.request.get(ogImageUrl, { timeout: 8000 });
+    if (!response.ok()) return '';
+    const contentType = response.headers()['content-type'] || '';
+    if (!contentType.startsWith('image/')) return '';
+
+    const buffer = await response.body();
+    if (buffer.length < 35000) return '';
+
+    const dataUri = `data:${contentType.split(';')[0]};base64,${buffer.toString('base64')}`;
+    if (!(await isValidDecodedImage(page, dataUri))) return '';
+
+    if (await verifyImageMatchesHeadline(dataUri, headline, expectedSubject)) {
+      console.log(`Extracted verified editorial article image directly from publisher!`);
+      return dataUri;
+    }
+  } catch {
+    // Publisher blocked headless fetch or timed out — fall through to Bing editorial search
+  } finally {
+    await page.close();
+  }
+
+  return '';
+}
+
+// Step 2: Smart Bing Image Search (no broken wallpaper filter, pre-filters tile titles before calling Gemini Vision)
 async function searchImageViaPlaywright(browser, query, headline) {
   const page = await browser.newPage({
     viewport: { width: 1280, height: 900 },
@@ -511,37 +569,52 @@ async function searchImageViaPlaywright(browser, query, headline) {
 
   try {
     const searchUrl = `https://www.bing.com/images/search?q=${encodeURIComponent(
-      query
-    )}&qft=+filterui:imagesize-wallpaper&form=IRFLTR`;
+      `${query} photo`
+    )}&qft=+filterui:imagesize-large&form=IRFLTR`;
     await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 15000 });
     await page.waitForTimeout(2000);
 
-    const candidateUrls = await page.evaluate(() => {
+    const queryTokens = query
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((w) => w.length >= 3 && !['photo', 'news', 'image'].includes(w));
+
+    const candidates = await page.evaluate(() => {
       const results = [];
       const anchors = document.querySelectorAll('a.iusc');
       for (const a of anchors) {
         try {
           const meta = JSON.parse(a.getAttribute('m') || '{}');
+          const title = a.getAttribute('aria-label') || meta.t || '';
           if (meta.murl && meta.murl.startsWith('http')) {
-            results.push(meta.murl);
+            results.push({ url: meta.murl, title });
           }
         } catch {}
-        if (results.length >= 6) break;
+        if (results.length >= 10) break;
       }
       return results;
     });
 
+    // Prioritize tiles whose caption actually contains keywords from our query so we don't send random anime/maps to Gemini
+    const rankedCandidates = candidates
+      .filter((c) => !/naruto|anime|wallpaper|map of|infographic|form 337|ncaa/i.test(c.title))
+      .sort((a, b) => {
+        const aHits = queryTokens.filter((t) => a.title.toLowerCase().includes(t)).length;
+        const bHits = queryTokens.filter((t) => b.title.toLowerCase().includes(t)).length;
+        return bHits - aHits;
+      });
+
     let visionChecks = 0;
-    for (const imgUrl of candidateUrls) {
+    for (const item of rankedCandidates) {
       if (visionChecks >= 2) break;
       try {
-        const response = await page.request.get(imgUrl, { timeout: 6000 });
+        const response = await page.request.get(item.url, { timeout: 6000 });
         if (!response.ok()) continue;
         const contentType = response.headers()['content-type'] || '';
         if (!contentType.startsWith('image/')) continue;
 
         const buffer = await response.body();
-        if (buffer.length < 60000) continue;
+        if (buffer.length < 40000) continue;
 
         const dataUri = `data:${contentType.split(';')[0]};base64,${buffer.toString('base64')}`;
         if (!(await isValidDecodedImage(page, dataUri))) continue;
@@ -649,7 +722,6 @@ function buildMotionClipFromImage(dataUri, tempRawPath = './raw_clip.mp4') {
     const isWideLandscape = width > height * 1.15;
 
     if (isWideLandscape) {
-      // Keep 100% of wide 16:9 photos uncropped in the upper-middle visible zone over a darkened blurred backdrop
       const filterComplex = [
         '[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=28:12,eq=brightness=-0.22[bg]',
         '[0:v]scale=1040:980:force_original_aspect_ratio=decrease[fg]',
@@ -673,7 +745,6 @@ function buildMotionClipFromImage(dataUri, tempRawPath = './raw_clip.mp4') {
         { stdio: 'ignore', timeout: 45000 }
       );
     } else {
-      // Portrait or square photo: gentle 1.05x motion biased toward top-center so faces are never clipped
       execFileSync(
         'ffmpeg',
         [
@@ -696,7 +767,6 @@ function buildMotionClipFromImage(dataUri, tempRawPath = './raw_clip.mp4') {
   }
 }
 
-// Post-render Gemini AI visual layout gate: inspects the final rendered Post or Reel frame BEFORE uploading to Instagram
 async function verifyFinalRenderedAssetBeforeUpload(mediaPath, { isReel = false, headline = '', expectedSubject = '' } = {}) {
   const qaImagePath = isReel ? './tmp_reel_qa.jpg' : mediaPath;
 
@@ -726,7 +796,7 @@ Expected Subject: "${expectedSubject}"
 
 Check strictly:
 1) Are the main people, faces, or products clearly visible inside the frame (NOT sliced in half at the left/right/top edges and NOT covered by the bottom black text overlay)?
-2) Is the background clean and natural (NOT zoomed-in giant cut-off letters/banners like "VI" or "HAT SWE" filling the screen)?
+2) Is the background clean and natural (NOT zoomed-in giant cut-off letters/banners filling the screen)?
 3) Are the red headline and white summary text cleanly readable without overlapping?`,
       ],
       config: {
@@ -1013,8 +1083,6 @@ function appendMentionsToCaption(caption, handles = []) {
   return `${withoutEviwibe}\n${missingMentions.join(' ')} #eviwibe`;
 }
 
-// Searches Gemini's 4 recommended audio tracks one by one on Instagram's official Audio API (GET /ig_audio)
-// and locks in the first track confirmed available on Instagram (strictly no random or royalty-free fallback).
 async function fetchInstagramAudioForStory({ isSadNews = false, audioSearchQueries = [] } = {}) {
   const igUserId = (process.env.IG_USER_ID || '').trim();
   const token = (process.env.IG_ACCESS_TOKEN || '').trim();
@@ -1113,7 +1181,6 @@ async function renderTransparentReelGraphicsPng(
 
   const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
   try {
-    // Keep ONLY the top-left red logo — completely remove bottom website links
     const logoOnlyDataUrl = await page.evaluate(async (src) => {
       return new Promise((resolve) => {
         const img = new Image();
@@ -1660,6 +1727,8 @@ async function checkAndPostNews() {
 
   const browser = await chromium.launch();
   let postedThisRun = false;
+  let storiesEvaluated = 0;
+  const MAX_STORIES_PER_RUN = 5;
 
   try {
     for (let fIdx = 0; fIdx < orderedFeeds.length; fIdx++) {
@@ -1677,9 +1746,13 @@ async function checkAndPostNews() {
       }
       if (!feed || !Array.isArray(feed.items)) continue;
 
-      const latestItems = feed.items.slice(0, 12);
+      const latestItems = feed.items.slice(0, 10);
 
       for (const item of latestItems) {
+        if (storiesEvaluated >= MAX_STORIES_PER_RUN) {
+          console.log(`Reached ${MAX_STORIES_PER_RUN} candidate checks for [${activeNiche}] — stopping early to conserve Gemini quota.`);
+          break;
+        }
         if (!item.link || state.links.includes(item.link)) continue;
         if (!isFreshRelevantArticle(item, feedSource.key)) continue;
 
@@ -1693,6 +1766,8 @@ async function checkAndPostNews() {
           console.log(`Skipping duplicate [${feedSource.niche}] (${dedupCheck.reason}): ${item.title}`);
           continue;
         }
+
+        storiesEvaluated++;
 
         try {
           console.log(`New [${feedSource.niche}] story (${postMode}): ${item.title}`);
@@ -1723,7 +1798,9 @@ async function checkAndPostNews() {
             let rawVideoPath = await searchAndDownloadVideo(browser, copy.imageKeyword, copy.cardHeadline);
             if (!rawVideoPath) {
               console.log(`No title-verified video clip for "${copy.imageKeyword}" — falling back to animated photo.`);
-              const fallbackImg = await searchImageViaPlaywright(browser, copy.imageKeyword, copy.cardHeadline);
+              const fallbackImg =
+                (await fetchEditorialImageFromArticle(browser, item.link, copy.cardHeadline, copy.imageKeyword)) ||
+                (await searchImageViaPlaywright(browser, copy.imageKeyword, copy.cardHeadline));
               if (fallbackImg) {
                 rawVideoPath = buildMotionClipFromImage(fallbackImg);
                 isFromStaticImage = Boolean(rawVideoPath);
@@ -1794,11 +1871,9 @@ async function checkAndPostNews() {
               await cloudinary.uploader.destroy(publicId, { resource_type: 'video' });
             }
           } else {
-            const articleImageBase64 = await searchImageViaPlaywright(
-              browser,
-              copy.imageKeyword,
-              copy.cardHeadline
-            );
+            const articleImageBase64 =
+              (await fetchEditorialImageFromArticle(browser, item.link, copy.cardHeadline, copy.imageKeyword)) ||
+              (await searchImageViaPlaywright(browser, copy.imageKeyword, copy.cardHeadline));
 
             if (!articleImageBase64) {
               console.log(`No vision-verified photo for "${copy.imageKeyword}" — skipping.`);
@@ -1848,7 +1923,7 @@ async function checkAndPostNews() {
         }
       }
 
-      if (postedThisRun) break;
+      if (postedThisRun || storiesEvaluated >= MAX_STORIES_PER_RUN) break;
     }
   } finally {
     if (!postedThisRun) {
