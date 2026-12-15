@@ -4054,5 +4054,58 @@
       "tech"
     ],
     "posted_at": "2026-12-15T08:33:44.592671+00:00"
+  },
+  {
+    "title": "OpenAI launches Skydive as 'fastest way for AI to operate a computer' - The National",
+    "canonical_url": "https://news.google.com/rss/articles/cbmiyafbvv95cuxqnjbktkttwvzczjlczzrryjrmq1rsawyxmtrtdgzsr0fxy1v3bgjbls1fd3lwtm9quze3mnbtvexqoen1dmvfykgtmxm2vhpcu09wmdqxexfkwfo2utzacw1qrg1kuhbctufvwfpqzf90twfaenryt1mxz2txa1j2yi1cs1dzeul1v1hxrwtkt1a3y1c0a2nud0phy2x3ctv6dhnkmnhjrdhtnu51yze5qmlqbwnduny5c2vuawe2lvvkveu2vkdrwg",
+    "norm_title": "openai launches skydive fastest way ai operate computer",
+    "fingerprint": "3e3c8e2c9312dafe",
+    "title_tokens": [
+      "ai",
+      "computer",
+      "fastest",
+      "launches",
+      "openai",
+      "operate",
+      "skydive",
+      "way"
+    ],
+    "tokens": [
+      "ai",
+      "allowing",
+      "computer",
+      "control",
+      "fastest",
+      "launches",
+      "meet",
+      "national",
+      "openai",
+      "operate",
+      "skydive",
+      "tool",
+      "users",
+      "way"
+    ],
+    "posted_at": "2026-12-15T12:04:02.002817+00:00"
+  },
+  {
+    "title": "Ayaneo launches the Controller Flex - YugaTech",
+    "canonical_url": "https://news.google.com/rss/articles/cbmif0fvx3lxtfb3vzrbwdzadki5u3fbdlj5tw82qtruchi2y1znemgtbvdhavvfble3ehf3am5newprytbjnxjdv3fgd0fdsjnwahlxegduuulaavfvnmhqn2lftgnynxfinvi4veplegpjswzzck9mutlwrlnpoeewudj2oetxslu",
+    "norm_title": "ayaneo launches controller flex",
+    "fingerprint": "0770518ebf66197d",
+    "title_tokens": [
+      "ayaneo",
+      "controller",
+      "flex",
+      "launches"
+    ],
+    "tokens": [
+      "ayaneo",
+      "controller",
+      "flex",
+      "launches",
+      "yugatech"
+    ],
+    "posted_at": "2026-12-15T12:11:51.332449+00:00"
   }
 ]
