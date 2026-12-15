@@ -1,89 +1,101 @@
-name: Insta News Bot (Posts & Reels)
+name: Scheduled Instagram News Publisher
 
 on:
   schedule:
-    - cron: '0 */2 * * *'
+    # 8:30 AM IST (03:00 UTC) -> Morning Post
+    - cron: '0 3 * * *'
+    # 12:30 PM IST (07:00 UTC) -> Midday Reel
+    - cron: '0 7 * * *'
+    # 4:30 PM IST (11:00 UTC) -> Afternoon Post
+    - cron: '0 11 * * *'
+    # 7:00 PM IST (13:30 UTC) -> Prime Evening Reel
+    - cron: '30 13 * * *'
+    # 9:15 PM IST (15:45 UTC) -> Prime Night Post
+    - cron: '45 15 * * *'
   workflow_dispatch:
     inputs:
-      mode:
-        description: 'Run mode (both, post, or reel)'
-        required: false
-        default: 'both'
       niche:
-        description: 'Niche (all, tech, cricket, viral)'
+        description: 'Niche (cricket, tech, viral, or auto)'
         required: false
-        default: 'all'
+        default: 'auto'
+      mode:
+        description: 'Format (post, reel, or auto)'
+        required: false
+        default: 'auto'
 
 permissions:
   contents: write
 
 jobs:
-  publish-news:
+  publish-slot:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '20'
           cache: 'npm'
 
-      - name: Setup Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
-      - name: Install system dependencies (ffmpeg & yt-dlp)
+      - name: Install FFmpeg & yt-dlp
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-dejavu-core
-          pip install -U yt-dlp
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          pip install --upgrade yt-dlp
 
-      - name: Install Node dependencies & Playwright Chromium
+      - name: Install dependencies & Playwright
         run: |
-          npm ci
+          npm install
           npx playwright install --with-deps chromium
 
-      - name: Publish Static Image Posts (Per-Niche Isolated)
-        if: ${{ github.event.inputs.mode != 'reel' }}
+      - name: Publish Single Scheduled Item (IST-Aware)
         env:
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_REELS_API_KEY: ${{ secrets.GEMINI_REELS_API_KEY }}
           CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
           CLOUDINARY_API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
           CLOUDINARY_API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
-          IG_USER_ID: ${{ secrets.IG_USER_ID }}
-          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          INPUT_NICHE: ${{ github.event.inputs.niche || 'auto' }}
+          INPUT_MODE: ${{ github.event.inputs.mode || 'auto' }}
         run: |
-          NICHE="${{ github.event.inputs.niche || 'all' }}"
-          if [ "$NICHE" = "all" ] || [ "$NICHE" = "cricket" ]; then npm run post:cricket || true; sleep 8; fi
-          if [ "$NICHE" = "all" ] || [ "$NICHE" = "tech" ]; then npm run post:tech || true; sleep 8; fi
-          if [ "$NICHE" = "all" ] || [ "$NICHE" = "viral" ]; then npm run post:viral || true; sleep 8; fi
+          IST_HOUR=$(TZ="Asia/Kolkata" date +%H)
+          echo "Current IST Hour: $IST_HOUR"
 
-      - name: Publish Instagram Reels (Per-Niche Isolated)
-        if: ${{ github.event.inputs.mode != 'post' }}
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_REELS_API_KEY: ${{ secrets.GEMINI_REELS_API_KEY }}
-          CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
-          CLOUDINARY_API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
-          CLOUDINARY_API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
-          IG_USER_ID: ${{ secrets.IG_USER_ID }}
-          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
-        run: |
-          NICHE="${{ github.event.inputs.niche || 'all' }}"
-          if [ "$NICHE" = "all" ] || [ "$NICHE" = "cricket" ]; then npm run reel:cricket || true; sleep 8; fi
-          if [ "$NICHE" = "all" ] || [ "$NICHE" = "tech" ]; then npm run reel:tech || true; sleep 8; fi
-          if [ "$NICHE" = "all" ] || [ "$NICHE" = "viral" ]; then npm run reel:viral || true; fi
+          # Block overnight uploads (11 PM - 7 AM IST) if GitHub delayed a cron run
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && { [ "$IST_HOUR" -ge 23 ] || [ "$IST_HOUR" -lt 7 ]; }; then
+            echo "Skipping delayed cron execution during overnight IST hours ($IST_HOUR:00)."
+            exit 0
+          fi
+
+          MODE="$INPUT_MODE"
+          NICHE="$INPUT_NICHE"
+
+          if [ "$MODE" = "auto" ] || [ "$NICHE" = "auto" ]; then
+            case "$IST_HOUR" in
+              07|08|09) MODE="post"; NICHE="cricket" ;;
+              12|13)    MODE="reel"; NICHE="tech" ;;
+              16|17)    MODE="post"; NICHE="viral" ;;
+              18|19)    MODE="reel"; NICHE="cricket" ;;
+              20|21|22) MODE="post"; NICHE="tech" ;;
+              *)        MODE="post"; NICHE="viral" ;;
+            esac
+          fi
+
+          echo "Running single slot -> Niche: $NICHE | Mode: $MODE"
+          node index.js --niche="$NICHE" --mode="$MODE"
 
       - name: Commit updated state files
         run: |
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add posted-*.json dedup-*.json used-ig-audio.json
-          git diff --staged --quiet || git commit -m "Update posted and dedup news state [skip ci]"
-          git pull --rebase origin main
-          git push origin main
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add posted-*.json dedup-*.json 2>/dev/null || true
+          if ! git diff --cached --quiet; then
+            git commit -m "Update posted and dedup history"
+            git pull --rebase origin main
+            git push origin main
+          fi
