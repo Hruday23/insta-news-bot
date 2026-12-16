@@ -4188,5 +4188,50 @@
       "what"
     ],
     "posted_at": "2026-12-16T07:03:06.776594+00:00"
+  },
+  {
+    "title": "Apple Releases iOS 27.3 and macOS 27.3 To Fix 283 Security Vulnerabilities, Including Critical Remote Code Execution and Keylogging Flaws - LinkedIn",
+    "canonical_url": "https://news.google.com/rss/articles/cbminwfbvv95cuxpd3gwexrwsxfcd0tud0yyvg9ud2u3u0m2nek5cteyrjbktfbyzfjhbe1bbdfhrefnc1lwsfr6sey5rlbutmxrz0fnbuw2mujlvjdcs3fsejvnafpzm01ashlvqwhwwmftlvi2sxm2rm1ga3awewu4mgp4r3vnuvv5wtq0qzzutc1izzcwcxn6mvdpd1u4zwytvnhqzhv6ylu",
+    "norm_title": "apple releases ios 27 macos 27 fix 283 security vulnerabilities including critical remote code execution keylogging flaws",
+    "fingerprint": "cee10684d182ea17",
+    "title_tokens": [
+      "27",
+      "283",
+      "apple",
+      "code",
+      "critical",
+      "execution",
+      "fix",
+      "flaws",
+      "including",
+      "ios",
+      "keylogging",
+      "macos",
+      "releases",
+      "remote",
+      "security",
+      "vulnerabilities"
+    ],
+    "tokens": [
+      "27",
+      "283",
+      "apple",
+      "code",
+      "critical",
+      "execution",
+      "fix",
+      "flaws",
+      "including",
+      "ios",
+      "keylogging",
+      "linkedin",
+      "macos",
+      "releases",
+      "remote",
+      "security",
+      "took",
+      "vulnerabilities"
+    ],
+    "posted_at": "2026-12-16T07:31:52.277001+00:00"
   }
 ]
