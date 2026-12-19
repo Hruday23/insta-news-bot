@@ -1746,7 +1746,25 @@ async function checkAndPostNews() {
       }
       if (!feed || !Array.isArray(feed.items)) continue;
 
-      const latestItems = feed.items.slice(0, 10);
+      const isIndiaWomen = (text) =>
+        /\b(india women|ind-w|ind w|women in blue|harmanpreet|smriti mandhana|mandhana|richa ghosh|jemimah|shafali|deepti sharma|renuka singh|bcci women|wpl|women's premier league|u19 women|under-19 women)\b/i.test(text);
+      const isIndiaMen = (text) =>
+        !isIndiaWomen(text) &&
+        /\b(india|team india|men in blue|ind vs|vs ind|bcci|virat kohli|kohli|rohit sharma|shubman gill|jasprit bumrah|bumrah|rishabh pant|kl rahul|hardik pandya|shreyas iyer|ishan kishan|suryakumar|ravindra jadeja|kuldeep|siraj|arshdeep|washington sundar|nitish kumar reddy|vaibhav sooryavanshi|tilak varma|abhishek sharma|ipl|ranji|vijay hazare|border-gavaskar)\b/i.test(text);
+      const getCricketPriority = (item) => {
+        const text = (item.title || '') + ' ' + (item.contentSnippet || item.content || '');
+        if (isIndiaMen(text)) return 3;
+        if (isIndiaWomen(text)) return 2;
+        return 1;
+      };
+      const sortedItems = [...feed.items].sort((a, b) => {
+        const prioDiff = getCricketPriority(b) - getCricketPriority(a);
+        if (prioDiff !== 0) return prioDiff;
+        const dateA = new Date(a.isoDate || a.pubDate || 0).getTime() || 0;
+        const dateB = new Date(b.isoDate || b.pubDate || 0).getTime() || 0;
+        return dateB - dateA;
+      });
+      const latestItems = sortedItems.slice(0, 10);
 
       for (const item of latestItems) {
         if (storiesEvaluated >= MAX_STORIES_PER_RUN) {
