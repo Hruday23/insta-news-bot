@@ -1164,6 +1164,35 @@ async function fetchInstagramAudioForStory({ isSadNews = false, audioSearchQueri
     console.log(`Track #${i + 1} ("${trackQuery}") not available in IG Audio API — checking next...`);
   }
 
+  // Fallback: fetch default trending Instagram audio (no search_query)
+  for (const audioType of ['music', 'original_sound']) {
+    try {
+      const trendUrl = new URL(`https://graph.facebook.com/${GRAPH_VERSION}/ig_audio`);
+      trendUrl.searchParams.set('audio_type', audioType);
+      trendUrl.searchParams.set('user_id', igUserId);
+      trendUrl.searchParams.set('access_token', token);
+      const trendRes = await fetch(trendUrl.toString());
+      const trendJson = await trendRes.json();
+      const trendTracks = Array.isArray(trendJson.audio) ? trendJson.audio : Array.isArray(trendJson.data) ? trendJson.data : [];
+      if (trendTracks.length > 0) {
+        const picked = isSadNews
+          ? trendTracks.find((t) => t.audio_id && !blockedUpbeatPattern.test(String(t.title || '')))
+          : trendTracks.find((t) => t.audio_id);
+        if (picked) {
+          console.log(`Found trending fallback Instagram audio (${audioType}): "${picked.title || 'Trending'}" (audio_id=${picked.audio_id})`);
+          return {
+            audio_id: picked.audio_id,
+            title: picked.title || 'Trending Audio',
+            artist: picked.display_artist || picked.ig_username || '',
+            audio_type: audioType,
+          };
+        }
+      }
+    } catch (err) {
+      console.warn(`Trending ig_audio fallback error (${audioType}): ${err.message}`);
+    }
+  }
+
   if (lastApiError && /permission|not supported|Invalid OAuth|Unknown path/i.test(lastApiError)) {
     throw new InstagramAudioApiFatalError(`Instagram Audio API unavailable for this token (${lastApiError})`);
   }
@@ -1846,9 +1875,7 @@ async function checkAndPostNews() {
                 audioSearchQueries: copy.audioSearchQueries,
               });
               if (!selectedAudio) {
-                if (fs.existsSync(rawVideoPath)) fs.unlinkSync(rawVideoPath);
-                const reasonLabel = isSadNews ? 'sad Instagram audio' : 'Gemini-selected Instagram audio';
-                throw new Error(`No ${reasonLabel} returned from ig_audio API — skipping Reel (strictly no royalty-free or silent fallback).`);
+                console.warn('No matching or trending audio returned from ig_audio API — publishing Reel cleanly without audio.');
               }
             }
 
