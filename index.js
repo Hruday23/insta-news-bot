@@ -162,6 +162,16 @@ const NICHE_FEEDS = [
   },
   {
     key: 'cricket',
+    niche: 'Cricbuzz Live & India Matches',
+    url: 'https://news.google.com/rss/search?q=site:cricbuzz.com+(India+OR+IND+OR+century+OR+hundred+OR+ODI+OR+T20+OR+Test+OR+win+OR+beat)+when:1d&hl=en-IN&gl=IN&ceid=IN:en',
+  },
+  {
+    key: 'cricket',
+    niche: 'India Match Results & Centuries',
+    url: 'https://news.google.com/rss/search?q=(India+OR+%22IND+vs%22+OR+%22Kohli%22+OR+%22Rohit+Sharma%22+OR+%22Shubman+Gill%22+OR+%22Bumrah%22)+(cricket+OR+ODI+OR+T20+OR+Test+OR+century+OR+win+OR+beats)+when:1d&hl=en-IN&gl=IN&ceid=IN:en',
+  },
+  {
+    key: 'cricket',
     niche: 'Upcoming IPL & Cricket',
     url: 'https://news.google.com/rss/search?q=%22IPL+2027%22+OR+%22TATA+IPL+2027%22+OR+%22IPL+auction%22+when:2d&hl=en-IN&gl=IN&ceid=IN:en',
   },
