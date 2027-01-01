@@ -220,7 +220,7 @@ async function generateGeminiContentWithFallback(params) {
   const availableModels = GEMINI_MODELS.filter((m) => !exhaustedDailyModels.has(m));
   if (availableModels.length === 0) {
     if (backupApiKey && activeApiKey !== backupApiKey) {
-      console.warn('Primary Gemini key daily quota exhausted â€” switching to backup API key.');
+      console.warn('Primary Gemini key daily quota exhausted ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â switching to backup API key.');
       activeApiKey = backupApiKey;
       ai = new GoogleGenAI({ apiKey: activeApiKey });
       exhaustedDailyModels.clear();
@@ -261,7 +261,7 @@ async function generateGeminiContentWithFallback(params) {
 
   if (exhaustedDailyModels.size >= GEMINI_MODELS.length) {
     if (backupApiKey && activeApiKey !== backupApiKey) {
-      console.warn('Primary Gemini key daily quota exhausted â€” switching to backup API key.');
+      console.warn('Primary Gemini key daily quota exhausted ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â switching to backup API key.');
       activeApiKey = backupApiKey;
       ai = new GoogleGenAI({ apiKey: activeApiKey });
       exhaustedDailyModels.clear();
@@ -447,11 +447,15 @@ async function isValidDecodedImage(page, dataUri) {
   }, dataUri);
 }
 
-async function verifyImageMatchesHeadline(dataUri, headline, expectedSubject) {
+async function verifyImageMatchesHeadline(dataUri, headline, expectedSubject, { allowWatermark = false } = {}) {
   try {
     const match = dataUri.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
     if (!match) return false;
     const [, mimeType, base64Data] = match;
+
+    const watermarkRule = allowWatermark
+      ? 'IGNORE publisher logos or watermarks (e.g., BBC, Reuters, ANI, AP, Getty) â€” only reject if the image is clearly unrelated, severely blurry, or shows the wrong subject.'
+      : 'Return match=false if the visual has watermarks.';
 
     const response = await generateGeminiContentWithFallback({
       contents: [
@@ -468,7 +472,7 @@ Does this image accurately match the headline and show the expected subject (not
       ],
       config: {
         systemInstruction:
-          'You are a strict photo editor for a news page. Return match=false if the visual is unrelated to the news subject, blurry, pixelated, low-resolution, a YouTube thumbnail with large background text/banners, a split-screen collage, has watermarks, or shows the wrong person/product/team.',
+          `You are a strict photo editor for a news page. Return match=false if the visual is unrelated to the news subject, blurry, pixelated, low-resolution, a YouTube thumbnail with large background text/banners, a split-screen collage, or shows the wrong person/product/team. ${watermarkRule}`,
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
@@ -514,7 +518,7 @@ function verifyVideoTitleMatchesSubject(videoTitle = '', headline = '', expected
 }
 
 // Step 1: Extract the real editorial og:image directly from the news article URL (zero random Bing wallpapers!)
-async function fetchEditorialImageFromArticle(browser, articleUrl, headline, expectedSubject) {
+async function fetchEditorialImageFromArticle(browser, articleUrl, headline, expectedSubject, options = {}) {
   if (!articleUrl) return '';
   const page = await browser.newPage({
     viewport: { width: 1280, height: 800 },
@@ -557,12 +561,12 @@ async function fetchEditorialImageFromArticle(browser, articleUrl, headline, exp
     const dataUri = `data:${contentType.split(';')[0]};base64,${buffer.toString('base64')}`;
     if (!(await isValidDecodedImage(page, dataUri))) return '';
 
-    if (await verifyImageMatchesHeadline(dataUri, headline, expectedSubject)) {
+    if (await verifyImageMatchesHeadline(dataUri, headline, expectedSubject, options)) {
       console.log(`Extracted verified editorial article image directly from publisher!`);
       return dataUri;
     }
   } catch {
-    // Publisher blocked headless fetch or timed out â€” fall through to Bing editorial search
+    // Publisher blocked headless fetch or timed out ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â fall through to Bing editorial search
   } finally {
     await page.close();
   }
@@ -571,7 +575,7 @@ async function fetchEditorialImageFromArticle(browser, articleUrl, headline, exp
 }
 
 // Step 2: Smart Bing Image Search (no broken wallpaper filter, pre-filters tile titles before calling Gemini Vision)
-async function searchImageViaPlaywright(browser, query, headline) {
+async function searchImageViaPlaywright(browser, query, headline, options = {}) {
   const page = await browser.newPage({
     viewport: { width: 1280, height: 900 },
     userAgent:
@@ -631,7 +635,7 @@ async function searchImageViaPlaywright(browser, query, headline) {
         if (!(await isValidDecodedImage(page, dataUri))) continue;
 
         visionChecks++;
-        if (await verifyImageMatchesHeadline(dataUri, headline, query)) {
+        if (await verifyImageMatchesHeadline(dataUri, headline, query, options)) {
           return dataUri;
         }
       } catch {}
@@ -901,11 +905,11 @@ Details: ${snippet}`,
           '1) cardHeadline: bold punchy headline (max 9 words, no emojis), ' +
           '2) cardSummary: informative 2-3 sentence news summary (24 to 30 words) for the graphic card, ' +
           '3) imageKeyword: exact primary person/product/event name + 1 context word (never vague team-only queries), ' +
-          '4) caption: engaging 2-sentence Instagram caption ending with a respectful, appropriate comment prompt, followed by 4 niche hashtags plus #eviwibe, ' +
+          '4) caption: engaging 2-sentence Instagram caption ending with a respectful, appropriate comment prompt, followed by 18 highly relevant lowercase hashtags plus #eviwibe #exoticniche (20 hashtags total, all lowercase), ' +
           '5) storyMood: one of ["tragic_somber", "serious_investigative", "dramatic_tense", "tech_futuristic", "hype_celebratory"], ' +
           '6) isSensitiveOrTragic: true if the news involves death, mourning, injury, tragedy, war, or disaster; otherwise false, ' +
-          '7) audioSearchQueries: an ordered list of 4 specific, real-world popular songs or instrumental track titles (e.g. "Interstellar Hans Zimmer", "Unstoppable Sia", or "Sad Emotional Piano" for tragic/war/death news) tailored to the exact mood of the story and Indian/global audienceâ€”never include party/happy songs if isSensitiveOrTragic is true, ' +
-          '8) tagEntities: up to 4 exact real-world names of specific people, cricket boards/leagues (ONLY for cricket news), or companies/health agencies (e.g. "WHO", "ICMR", "Samsung India") directly featured in the story. Return [] if no specific organization or public figure should be taggedâ€”never output bare country names like "India", and ' +
+          '7) audioSearchQueries: an ordered list of 4 specific, real-world popular songs or instrumental track titles (e.g. "Interstellar Hans Zimmer", "Unstoppable Sia", or "Sad Emotional Piano" for tragic/war/death news) tailored to the exact mood of the story and Indian/global audienceÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Ânever include party/happy songs if isSensitiveOrTragic is true, ' +
+          '8) tagEntities: up to 4 exact real-world names of specific people, cricket boards/leagues (ONLY for cricket news), or companies/health agencies (e.g. "WHO", "ICMR", "Samsung India") directly featured in the story. Return [] if no specific organization or public figure should be taggedÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Ânever output bare country names like "India", and ' +
           '9) locationQuery: primary country, city, or stadium name related to the story for Instagram location tagging (e.g. "India", "Cape Town", "Mumbai", "Bengaluru"), or "" if none applies.',
         responseMimeType: 'application/json',
         responseSchema: {
@@ -947,14 +951,15 @@ Details: ${snippet}`,
 
     const data = JSON.parse(response.text);
     const cleanedCaption = data.caption.replace(/#eviwibe/gi, '').trim();
-    data.caption = `${cleanedCaption} #eviwibe`;
+    const noBrandTags = cleanedCaption.replace(/#exoticniche/gi, "").trim();
+    data.caption = `${noBrandTags} #eviwibe #exoticniche`;
     if (!VALID_MOODS.includes(data.storyMood)) {
       data.storyMood = data.isSensitiveOrTragic ? 'tragic_somber' : 'serious_investigative';
     }
     return data;
   } catch (err) {
     if (err instanceof DailyQuotaExhaustedError) {
-      console.warn('Gemini daily quota exhausted â€” using fallback copy generator so Reel/Post still publishes.');
+      console.warn('Gemini daily quota exhausted ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â using fallback copy generator so Reel/Post still publishes.');
       return buildFallbackNewsCopy(title, snippet, niche);
     }
     throw err;
@@ -1172,7 +1177,7 @@ async function fetchInstagramAudioForStory({ isSadNews = false, audioSearchQueri
         console.warn(`ig_audio search error for "${trackQuery}": ${err.message}`);
       }
     }
-    console.log(`Track #${i + 1} ("${trackQuery}") not available in IG Audio API â€” checking next...`);
+    console.log(`Track #${i + 1} ("${trackQuery}") not available in IG Audio API ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â checking next...`);
   }
 
   // Fallback: fetch default trending Instagram audio (no search_query)
@@ -1798,7 +1803,7 @@ async function checkAndPostNews() {
   const instantArticle = await getInstantArticle();
 
   if (instantArticle?.skipped) {
-    console.log(`[Instant Mode] Already posted — skipping: ${instantArticle.title}`);
+    console.log(`[Instant Mode] Already posted Ã¢â‚¬â€ skipping: ${instantArticle.title}`);
     return;
   }
 
@@ -1874,7 +1879,7 @@ async function checkAndPostNews() {
 
       for (const item of latestItems) {
         if (storiesEvaluated >= MAX_STORIES_PER_RUN) {
-          console.log(`Reached ${MAX_STORIES_PER_RUN} candidate checks for [${activeNiche}] â€” stopping early to conserve Gemini quota.`);
+          console.log(`Reached ${MAX_STORIES_PER_RUN} candidate checks for [${activeNiche}] ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â stopping early to conserve Gemini quota.`);
           break;
         }
         if (!item.link || state.links.includes(item.link)) continue;
@@ -1905,11 +1910,18 @@ async function checkAndPostNews() {
           });
           if (isIplStory(item.title, item.contentSnippet, feedSource.niche)) {
             verifiedHandles = [...new Set([...ALL_IPL_TEAM_HANDLES, ...verifiedHandles])];
-            console.log('IPL story detected â€” tagging @iplt20, @bcci, and all 10 IPL franchises.');
+            console.log('IPL story detected ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â tagging @iplt20, @bcci, and all 10 IPL franchises.');
           }
 
           const locationId = await resolveInstagramLocationId(copy.locationQuery);
-          const finalCaption = appendMentionsToCaption(copy.caption, verifiedHandles);
+          let baseCaption = copy.caption;
+          if (feedSource.instantItems && item.link) {
+            try {
+              const sourceDomain = new URL(item.link).hostname.replace(/^www\./i, '');
+              baseCaption = `${baseCaption}\n\nCredit / Source: ${sourceDomain}`;
+            } catch {}
+          }
+          const finalCaption = appendMentionsToCaption(baseCaption, verifiedHandles);
           if (verifiedHandles.length > 0) {
             console.log(`Verified IG tags/mentions: ${verifiedHandles.map((h) => '@' + h).join(', ')}`);
           } else {
@@ -1921,17 +1933,17 @@ async function checkAndPostNews() {
             let isFromStaticImage = false;
             let rawVideoPath = await searchAndDownloadVideo(browser, copy.imageKeyword, copy.cardHeadline);
             if (!rawVideoPath) {
-              console.log(`No title-verified video clip for "${copy.imageKeyword}" â€” falling back to animated photo.`);
+              console.log(`No title-verified video clip for "${copy.imageKeyword}" ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â falling back to animated photo.`);
               const fallbackImg =
-                (await fetchEditorialImageFromArticle(browser, item.link, copy.cardHeadline, copy.imageKeyword)) ||
-                (await searchImageViaPlaywright(browser, copy.imageKeyword, copy.cardHeadline));
+                (await fetchEditorialImageFromArticle(browser, item.link, copy.cardHeadline, copy.imageKeyword, { allowWatermark: Boolean(feedSource.instantItems) })) ||
+                (await searchImageViaPlaywright(browser, copy.imageKeyword, copy.cardHeadline, { allowWatermark: Boolean(feedSource.instantItems) }));
               if (fallbackImg) {
                 rawVideoPath = buildMotionClipFromImage(fallbackImg);
                 isFromStaticImage = Boolean(rawVideoPath);
               }
             }
             if (!rawVideoPath) {
-              console.log(`No usable video or verified photo for "${copy.imageKeyword}" â€” skipping.`);
+              console.log(`No usable video or verified photo for "${copy.imageKeyword}" ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â skipping.`);
               continue;
             }
 
@@ -1952,7 +1964,7 @@ async function checkAndPostNews() {
                 audioSearchQueries: copy.audioSearchQueries,
               });
               if (!selectedAudio) {
-                console.warn('No matching or trending audio returned from ig_audio API â€” publishing Reel cleanly without audio.');
+                console.warn('No matching or trending audio returned from ig_audio API ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â publishing Reel cleanly without audio.');
               }
             }
 
@@ -1994,11 +2006,11 @@ async function checkAndPostNews() {
             }
           } else {
             const articleImageBase64 =
-              (await fetchEditorialImageFromArticle(browser, item.link, copy.cardHeadline, copy.imageKeyword)) ||
-              (await searchImageViaPlaywright(browser, copy.imageKeyword, copy.cardHeadline));
+              (await fetchEditorialImageFromArticle(browser, item.link, copy.cardHeadline, copy.imageKeyword, { allowWatermark: Boolean(feedSource.instantItems) })) ||
+              (await searchImageViaPlaywright(browser, copy.imageKeyword, copy.cardHeadline, { allowWatermark: Boolean(feedSource.instantItems) }));
 
             if (!articleImageBase64) {
-              console.log(`No vision-verified photo for "${copy.imageKeyword}" â€” skipping.`);
+              console.log(`No vision-verified photo for "${copy.imageKeyword}" ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â skipping.`);
               continue;
             }
             console.log(`Vision-verified photo attached (${copy.imageKeyword}).`);
