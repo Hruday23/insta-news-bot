@@ -1,0 +1,49 @@
+name: International Match Result Poster
+
+on:
+  repository_dispatch:
+    types: [intl-match-result]
+  workflow_dispatch:
+    inputs:
+      match_json:
+        description: "International match JSON payload"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  post-intl-result:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+
+      - name: Render and publish international match result
+        env:
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
+          CLOUDINARY_API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
+          CLOUDINARY_API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
+          INTL_MATCH_JSON: ${{ github.event.client_payload.match_json || inputs.match_json }}
+        run: node international_match_result.js
+
+      - name: Commit posted-international.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add posted-international.json 2>/dev/null || true
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update posted-international.json"
+            git pull --rebase origin main
+            git push origin main
+          fi
