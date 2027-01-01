@@ -220,7 +220,7 @@ async function generateGeminiContentWithFallback(params) {
   const availableModels = GEMINI_MODELS.filter((m) => !exhaustedDailyModels.has(m));
   if (availableModels.length === 0) {
     if (backupApiKey && activeApiKey !== backupApiKey) {
-      console.warn('Primary Gemini key daily quota exhausted ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â switching to backup API key.');
+      console.warn('Primary Gemini key daily quota exhausted ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â switching to backup API key.');
       activeApiKey = backupApiKey;
       ai = new GoogleGenAI({ apiKey: activeApiKey });
       exhaustedDailyModels.clear();
@@ -261,7 +261,7 @@ async function generateGeminiContentWithFallback(params) {
 
   if (exhaustedDailyModels.size >= GEMINI_MODELS.length) {
     if (backupApiKey && activeApiKey !== backupApiKey) {
-      console.warn('Primary Gemini key daily quota exhausted ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â switching to backup API key.');
+      console.warn('Primary Gemini key daily quota exhausted ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â switching to backup API key.');
       activeApiKey = backupApiKey;
       ai = new GoogleGenAI({ apiKey: activeApiKey });
       exhaustedDailyModels.clear();
@@ -454,7 +454,7 @@ async function verifyImageMatchesHeadline(dataUri, headline, expectedSubject, { 
     const [, mimeType, base64Data] = match;
 
     const watermarkRule = allowWatermark
-      ? 'IGNORE publisher logos or watermarks (e.g., BBC, Reuters, ANI, AP, Getty) â€” only reject if the image is clearly unrelated, severely blurry, or shows the wrong subject.'
+      ? 'IGNORE publisher logos or watermarks (e.g., BBC, Reuters, ANI, AP, Getty) Ã¢â‚¬â€ only reject if the image is clearly unrelated, severely blurry, or shows the wrong subject.'
       : 'Return match=false if the visual has watermarks.';
 
     const response = await generateGeminiContentWithFallback({
@@ -566,7 +566,7 @@ async function fetchEditorialImageFromArticle(browser, articleUrl, headline, exp
       return dataUri;
     }
   } catch {
-    // Publisher blocked headless fetch or timed out ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â fall through to Bing editorial search
+    // Publisher blocked headless fetch or timed out ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â fall through to Bing editorial search
   } finally {
     await page.close();
   }
@@ -908,8 +908,8 @@ Details: ${snippet}`,
           '4) caption: engaging 2-sentence Instagram caption ending with a respectful, appropriate comment prompt, followed by 18 highly relevant lowercase hashtags plus #eviwibe #exoticniche (20 hashtags total, all lowercase), ' +
           '5) storyMood: one of ["tragic_somber", "serious_investigative", "dramatic_tense", "tech_futuristic", "hype_celebratory"], ' +
           '6) isSensitiveOrTragic: true if the news involves death, mourning, injury, tragedy, war, or disaster; otherwise false, ' +
-          '7) audioSearchQueries: an ordered list of 4 specific, real-world popular songs or instrumental track titles (e.g. "Interstellar Hans Zimmer", "Unstoppable Sia", or "Sad Emotional Piano" for tragic/war/death news) tailored to the exact mood of the story and Indian/global audienceÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Ânever include party/happy songs if isSensitiveOrTragic is true, ' +
-          '8) tagEntities: up to 4 exact real-world names of specific people, cricket boards/leagues (ONLY for cricket news), or companies/health agencies (e.g. "WHO", "ICMR", "Samsung India") directly featured in the story. Return [] if no specific organization or public figure should be taggedÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Ânever output bare country names like "India", and ' +
+          '7) audioSearchQueries: an ordered list of 4 specific, real-world popular songs or instrumental track titles (e.g. "Interstellar Hans Zimmer", "Unstoppable Sia", or "Sad Emotional Piano" for tragic/war/death news) tailored to the exact mood of the story and Indian/global audienceÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Ânever include party/happy songs if isSensitiveOrTragic is true, ' +
+          '8) tagEntities: up to 4 exact real-world names of specific people, cricket boards/leagues (ONLY for cricket news), or companies/health agencies (e.g. "WHO", "ICMR", "Samsung India") directly featured in the story. Return [] if no specific organization or public figure should be taggedÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Ânever output bare country names like "India", and ' +
           '9) locationQuery: primary country, city, or stadium name related to the story for Instagram location tagging (e.g. "India", "Cape Town", "Mumbai", "Bengaluru"), or "" if none applies.',
         responseMimeType: 'application/json',
         responseSchema: {
@@ -959,7 +959,7 @@ Details: ${snippet}`,
     return data;
   } catch (err) {
     if (err instanceof DailyQuotaExhaustedError) {
-      console.warn('Gemini daily quota exhausted ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â using fallback copy generator so Reel/Post still publishes.');
+      console.warn('Gemini daily quota exhausted ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â using fallback copy generator so Reel/Post still publishes.');
       return buildFallbackNewsCopy(title, snippet, niche);
     }
     throw err;
@@ -1177,7 +1177,7 @@ async function fetchInstagramAudioForStory({ isSadNews = false, audioSearchQueri
         console.warn(`ig_audio search error for "${trackQuery}": ${err.message}`);
       }
     }
-    console.log(`Track #${i + 1} ("${trackQuery}") not available in IG Audio API ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â checking next...`);
+    console.log(`Track #${i + 1} ("${trackQuery}") not available in IG Audio API ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â checking next...`);
   }
 
   // Fallback: fetch default trending Instagram audio (no search_query)
@@ -1442,37 +1442,80 @@ async function renderNewsCard(browser, { cardHeadline, cardSummary, articleImage
           width: 1080px;
           height: 1350px;
           position: relative;
-          background: #000000;
+          background: #09090b;
           color: #ffffff;
           overflow: hidden;
         }
-        .news-photo {
+        /* Blurred ambient background so odd aspect ratios never leave harsh black bars */
+        .photo-ambient {
           position: absolute;
-          inset: 0;
+          top: 0;
+          left: 0;
           width: 1080px;
-          height: 1350px;
+          height: 760px;
           object-fit: cover;
-          object-position: center 20%;
+          filter: blur(28px) brightness(0.45);
+          transform: scale(1.12);
           z-index: 1;
         }
-        .dynamic-gradient {
+        /* Crisp, un-cropped foreground photo zone (100% of details preserved) */
+        .photo-stage {
           position: absolute;
-          inset: 0;
+          top: 28px;
+          left: 28px;
+          width: 1024px;
+          height: 700px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          border-radius: 22px;
+          overflow: hidden;
+          background: #000000;
+          box-shadow: 0 18px 40px rgba(0, 0, 0, 0.65);
+          border: 1px solid rgba(255, 255, 255, 0.08);
           z-index: 2;
+        }
+        .news-photo {
+          width: 100%;
+          height: 100%;
+          object-fit: contain;
+          background: transparent;
+        }
+        /* Smooth fade into dark editorial card below */
+        .card-panel {
+          position: absolute;
+          left: 0;
+          right: 0;
+          bottom: 0;
+          height: 600px;
+          background: linear-gradient(180deg, rgba(9, 9, 11, 0) 0%, #09090b 14%, #09090b 100%);
+          z-index: 3;
+        }
+        .accent-bar {
+          position: absolute;
+          top: 758px;
+          left: 50%;
+          transform: translateX(-50%);
+          width: 84px;
+          height: 5px;
+          border-radius: 99px;
+          background: #e21b1b;
+          z-index: 4;
         }
         .template-elements {
           position: absolute;
           inset: 0;
           width: 1080px;
           height: 1350px;
-          z-index: 3;
+          z-index: 5;
           pointer-events: none;
+          filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.85));
         }
         .content-box {
           position: absolute;
-          bottom: 125px;
-          left: 56px;
-          right: 56px;
+          bottom: 130px;
+          left: 60px;
+          right: 60px;
           text-align: center;
           z-index: 4;
           display: flex;
@@ -1480,27 +1523,30 @@ async function renderNewsCard(browser, { cardHeadline, cardSummary, articleImage
           align-items: center;
         }
         .headline {
-          font-size: 54px;
+          font-size: 50px;
           font-weight: 900;
-          line-height: 1.14;
-          color: #e21b1b;
+          line-height: 1.16;
+          letter-spacing: -0.5px;
+          color: #ff2b2b;
           text-transform: uppercase;
-          margin-bottom: 16px;
-          text-shadow: 0 3px 18px rgba(0, 0, 0, 0.95);
+          margin-bottom: 18px;
         }
         .summary {
-          font-size: 29px;
-          font-weight: 600;
-          line-height: 1.38;
-          color: #ffffff;
-          max-width: 960px;
-          text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+          font-size: 28px;
+          font-weight: 500;
+          line-height: 1.42;
+          color: #e4e4e7;
+          max-width: 940px;
         }
       </style>
     </head>
     <body>
-      <img class="news-photo" src="${articleImageBase64}" />
-      <div class="dynamic-gradient" id="grad"></div>
+      <img class="photo-ambient" src="${articleImageBase64}" />
+      <div class="photo-stage">
+        <img class="news-photo" src="${articleImageBase64}" />
+      </div>
+      <div class="card-panel"></div>
+      <div class="accent-bar"></div>
       <img class="template-elements" src="${logoAndFooterOverlay}" />
       <div class="content-box" id="contentBox">
         <div class="headline" id="headlineText"></div>
@@ -1803,7 +1849,7 @@ async function checkAndPostNews() {
   const instantArticle = await getInstantArticle();
 
   if (instantArticle?.skipped) {
-    console.log(`[Instant Mode] Already posted Ã¢â‚¬â€ skipping: ${instantArticle.title}`);
+    console.log(`[Instant Mode] Already posted ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â skipping: ${instantArticle.title}`);
     return;
   }
 
@@ -1879,7 +1925,7 @@ async function checkAndPostNews() {
 
       for (const item of latestItems) {
         if (storiesEvaluated >= MAX_STORIES_PER_RUN) {
-          console.log(`Reached ${MAX_STORIES_PER_RUN} candidate checks for [${activeNiche}] ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â stopping early to conserve Gemini quota.`);
+          console.log(`Reached ${MAX_STORIES_PER_RUN} candidate checks for [${activeNiche}] ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â stopping early to conserve Gemini quota.`);
           break;
         }
         if (!item.link || state.links.includes(item.link)) continue;
@@ -1910,7 +1956,7 @@ async function checkAndPostNews() {
           });
           if (isIplStory(item.title, item.contentSnippet, feedSource.niche)) {
             verifiedHandles = [...new Set([...ALL_IPL_TEAM_HANDLES, ...verifiedHandles])];
-            console.log('IPL story detected ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â tagging @iplt20, @bcci, and all 10 IPL franchises.');
+            console.log('IPL story detected ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â tagging @iplt20, @bcci, and all 10 IPL franchises.');
           }
 
           const locationId = await resolveInstagramLocationId(copy.locationQuery);
@@ -1933,7 +1979,7 @@ async function checkAndPostNews() {
             let isFromStaticImage = false;
             let rawVideoPath = await searchAndDownloadVideo(browser, copy.imageKeyword, copy.cardHeadline);
             if (!rawVideoPath) {
-              console.log(`No title-verified video clip for "${copy.imageKeyword}" ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â falling back to animated photo.`);
+              console.log(`No title-verified video clip for "${copy.imageKeyword}" ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â falling back to animated photo.`);
               const fallbackImg =
                 (await fetchEditorialImageFromArticle(browser, item.link, copy.cardHeadline, copy.imageKeyword, { allowWatermark: Boolean(feedSource.instantItems) })) ||
                 (await searchImageViaPlaywright(browser, copy.imageKeyword, copy.cardHeadline, { allowWatermark: Boolean(feedSource.instantItems) }));
@@ -1943,7 +1989,7 @@ async function checkAndPostNews() {
               }
             }
             if (!rawVideoPath) {
-              console.log(`No usable video or verified photo for "${copy.imageKeyword}" ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â skipping.`);
+              console.log(`No usable video or verified photo for "${copy.imageKeyword}" ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â skipping.`);
               continue;
             }
 
@@ -1964,7 +2010,7 @@ async function checkAndPostNews() {
                 audioSearchQueries: copy.audioSearchQueries,
               });
               if (!selectedAudio) {
-                console.warn('No matching or trending audio returned from ig_audio API ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â publishing Reel cleanly without audio.');
+                console.warn('No matching or trending audio returned from ig_audio API ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â publishing Reel cleanly without audio.');
               }
             }
 
@@ -2010,7 +2056,7 @@ async function checkAndPostNews() {
               (await searchImageViaPlaywright(browser, copy.imageKeyword, copy.cardHeadline, { allowWatermark: Boolean(feedSource.instantItems) }));
 
             if (!articleImageBase64) {
-              console.log(`No vision-verified photo for "${copy.imageKeyword}" ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â skipping.`);
+              console.log(`No vision-verified photo for "${copy.imageKeyword}" ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â skipping.`);
               continue;
             }
             console.log(`Vision-verified photo attached (${copy.imageKeyword}).`);
