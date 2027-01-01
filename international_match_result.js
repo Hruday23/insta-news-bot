@@ -17,17 +17,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Official International Team Colors, Flags & Handles
 const INTL_TEAMS = {
-  IND: { name: 'INDIA', short: 'IND', flag: 'ðŸ‡®ðŸ‡³', color: '#0B5ED7', dark: '#041E42', handle: 'indiancricketteam' },
-  AUS: { name: 'AUSTRALIA', short: 'AUS', flag: 'ðŸ‡¦ðŸ‡º', color: '#1B5E20', dark: '#0A290C', handle: 'cricketcomau' },
-  ENG: { name: 'ENGLAND', short: 'ENG', flag: 'ðŸ´ó §ó ¢ó ¥ó ®ó §ó ¿', color: '#1338BE', dark: '#071447', handle: 'englandcricket' },
-  SA:  { name: 'SOUTH AFRICA', short: 'SA', flag: 'ðŸ‡¿ðŸ‡¦', color: '#006847', dark: '#00261A', handle: 'proteasmen' },
-  NZ:  { name: 'NEW ZEALAND', short: 'NZ', flag: 'ðŸ‡³ðŸ‡¿', color: '#1F2937', dark: '#030712', handle: 'blackcapsnz' },
-  PAK: { name: 'PAKISTAN', short: 'PAK', flag: 'ðŸ‡µðŸ‡°', color: '#01411C', dark: '#001A0B', handle: 'therealpcb' },
-  SL:  { name: 'SRI LANKA', short: 'SL', flag: 'ðŸ‡±ðŸ‡°', color: '#0F2B6B', dark: '#05102B', handle: 'officialslc' },
-  WI:  { name: 'WEST INDIES', short: 'WI', flag: 'ðŸï¸', color: '#7B001C', dark: '#2E000A', handle: 'windiescricket' },
-  BAN: { name: 'BANGLADESH', short: 'BAN', flag: 'ðŸ‡§ðŸ‡©', color: '#006A4E', dark: '#00291E', handle: 'bcbtigercricket' },
-  AFG: { name: 'AFGHANISTAN', short: 'AFG', flag: 'ðŸ‡¦ðŸ‡«', color: '#0057B8', dark: '#00204A', handle: 'afghanistancricketboard' },
-  ZIM: { name: 'ZIMBABWE', short: 'ZIM', flag: 'ðŸ‡¿ðŸ‡¼', color: '#D40000', dark: '#4A0000', handle: 'zimbabwecricket' },
+  IND: { name: 'INDIA', short: 'IND', flag: 'Ã°Å¸â€¡Â®Ã°Å¸â€¡Â³', color: '#0B5ED7', dark: '#041E42', handle: 'indiancricketteam' },
+  AUS: { name: 'AUSTRALIA', short: 'AUS', flag: 'Ã°Å¸â€¡Â¦Ã°Å¸â€¡Âº', color: '#1B5E20', dark: '#0A290C', handle: 'cricketcomau' },
+  ENG: { name: 'ENGLAND', short: 'ENG', flag: 'Ã°Å¸ÂÂ´Ã³Â ÂÂ§Ã³Â ÂÂ¢Ã³Â ÂÂ¥Ã³Â ÂÂ®Ã³Â ÂÂ§Ã³Â ÂÂ¿', color: '#1338BE', dark: '#071447', handle: 'englandcricket' },
+  SA:  { name: 'SOUTH AFRICA', short: 'SA', flag: 'Ã°Å¸â€¡Â¿Ã°Å¸â€¡Â¦', color: '#006847', dark: '#00261A', handle: 'proteasmen' },
+  NZ:  { name: 'NEW ZEALAND', short: 'NZ', flag: 'Ã°Å¸â€¡Â³Ã°Å¸â€¡Â¿', color: '#1F2937', dark: '#030712', handle: 'blackcapsnz' },
+  PAK: { name: 'PAKISTAN', short: 'PAK', flag: 'Ã°Å¸â€¡ÂµÃ°Å¸â€¡Â°', color: '#01411C', dark: '#001A0B', handle: 'therealpcb' },
+  SL:  { name: 'SRI LANKA', short: 'SL', flag: 'Ã°Å¸â€¡Â±Ã°Å¸â€¡Â°', color: '#0F2B6B', dark: '#05102B', handle: 'officialslc' },
+  WI:  { name: 'WEST INDIES', short: 'WI', flag: 'Ã°Å¸ÂÂÃ¯Â¸Â', color: '#7B001C', dark: '#2E000A', handle: 'windiescricket' },
+  BAN: { name: 'BANGLADESH', short: 'BAN', flag: 'Ã°Å¸â€¡Â§Ã°Å¸â€¡Â©', color: '#006A4E', dark: '#00291E', handle: 'bcbtigercricket' },
+  AFG: { name: 'AFGHANISTAN', short: 'AFG', flag: 'Ã°Å¸â€¡Â¦Ã°Å¸â€¡Â«', color: '#0057B8', dark: '#00204A', handle: 'afghanistancricketboard' },
+  ZIM: { name: 'ZIMBABWE', short: 'ZIM', flag: 'Ã°Å¸â€¡Â¿Ã°Å¸â€¡Â¼', color: '#D40000', dark: '#4A0000', handle: 'zimbabwecricket' },
 };
 
 function getPostedIds() {
@@ -97,9 +97,9 @@ function formatSeriesStatus(match) {
   const wB = Number(match.seriesWinsB ?? 0);
   const total = Number(match.seriesLength || 0);
   const prefix = total ? `${total}-MATCH SERIES ` : 'SERIES ';
-  if (wA === wB) return `${prefix}LEVEL ${wA}â€“${wB}`;
-  if (wA > wB) return `${teamA} LEADS ${prefix}${wA}â€“${wB}`;
-  return `${teamB} LEADS ${prefix}${wB}â€“${wA}`;
+  if (wA === wB) return `${prefix}LEVEL ${wA}Ã¢â‚¬â€œ${wB}`;
+  if (wA > wB) return `${teamA} LEADS ${prefix}${wA}Ã¢â‚¬â€œ${wB}`;
+  return `${teamB} LEADS ${prefix}${wB}Ã¢â‚¬â€œ${wA}`;
 }
 
 // Fetch celebration/match photo or player jersey portrait
@@ -193,14 +193,38 @@ async function fetchHeroImage(browser, { winningTeam, topPerformerName, format =
   return '';
 }
 // Render 1080x1350 International Match Result Card (Blue & Gold glassmorphic scoreboard)
+// Map team codes to high-res SVG flags via flagcdn.com for crisp stadium stand overlays
+const FLAG_CDN = {
+  IND: 'https://flagcdn.com/w320/in.png',
+  AUS: 'https://flagcdn.com/w320/au.png',
+  ENG: 'https://flagcdn.com/w320/gb-eng.png',
+  SA:  'https://flagcdn.com/w320/za.png',
+  NZ:  'https://flagcdn.com/w320/nz.png',
+  PAK: 'https://flagcdn.com/w320/pk.png',
+  SL:  'https://flagcdn.com/w320/lk.png',
+  WI:  'https://flagcdn.com/w320/jm.png',
+  BAN: 'https://flagcdn.com/w320/bd.png',
+  AFG: 'https://flagcdn.com/w320/af.png',
+  ZIM: 'https://flagcdn.com/w320/zw.png',
+};
+
 async function renderIntlCard(browser, match, heroDataUri, topPerformer, outPath = OUT_JPG) {
   const teamA = INTL_TEAMS[match.teamA] || { name: match.teamA, short: match.teamA, flag: '', color: '#0B5ED7', dark: '#041E42' };
-  const teamB = INTL_TEAMS[match.teamB] || { name: match.teamB, short: match.teamB, flag: '', color: '#1B5E20', dark: '#0A290C' };
+  const teamB = INTL_TEAMS[match.teamB] || { name: match.teamB, short: match.teamB, flag: '', color: '#1F2937', dark: '#030712' };
   const winner = INTL_TEAMS[match.winner] || teamA;
 
   const crrA = match.crrA || calcCrr(match.scoreA, match.oversA);
   const crrB = match.crrB || calcCrr(match.scoreB, match.oversB);
   const seriesLine = formatSeriesStatus(match);
+
+  const flagUrlA = FLAG_CDN[match.teamA] || '';
+  const flagUrlB = FLAG_CDN[match.teamB] || '';
+
+  // Use IntlTemplate.png as the stadium backdrop if present
+  let templateBase64 = '';
+  if (fs.existsSync('./IntlTemplate.png')) {
+    templateBase64 = `data:image/png;base64,${fs.readFileSync('./IntlTemplate.png').toString('base64')}`;
+  }
 
   const page = await browser.newPage({ viewport: { width: 1080, height: 1350 } });
   try {
@@ -218,19 +242,43 @@ async function renderIntlCard(browser, match, heroDataUri, topPerformer, outPath
     overflow: hidden;
     border: 10px solid ${winner.color};
   }
-  .bg-stadium {
+  .bg-template {
     position: absolute;
     inset: 0;
-    background:
-      radial-gradient(circle at 18% 22%, rgba(255,255,255,0.16) 0%, transparent 28%),
-      radial-gradient(circle at 82% 22%, rgba(255,255,255,0.16) 0%, transparent 28%),
-      radial-gradient(circle at 50% 42%, ${winner.color}44 0%, transparent 62%),
-      linear-gradient(180deg, #06132d 0%, #030a18 68%, #02050c 100%);
+    width: 1080px;
+    height: 1350px;
+    object-fit: cover;
     z-index: 1;
   }
+  .bg-fallback {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(circle at 50% 42%, ${winner.color}44 0%, transparent 62%),
+                linear-gradient(180deg, #06132d 0%, #030a18 68%, #02050c 100%);
+    z-index: 1;
+  }
+  /* Subtle country flags floating/waving over the left & right stadium crowd */
+  .stadium-flag {
+    position: absolute;
+    top: 470px;
+    width: 240px;
+    height: 150px;
+    object-fit: cover;
+    opacity: 0.42;
+    filter: blur(1px) contrast(1.1);
+    border-radius: 6px;
+    box-shadow: 0 10px 28px rgba(0,0,0,0.65);
+    z-index: 2;
+    mask-image: radial-gradient(ellipse at center, black 48%, transparent 100%);
+    -webkit-mask-image: radial-gradient(ellipse at center, black 48%, transparent 100%);
+  }
+  .flag-left { left: 32px; transform: rotate(-6deg); }
+  .flag-right { right: 32px; transform: rotate(6deg); }
+
+  /* Top series header */
   .top-header {
     position: absolute;
-    top: 34px;
+    top: 38px;
     left: 0;
     right: 0;
     text-align: center;
@@ -242,22 +290,24 @@ async function renderIntlCard(browser, match, heroDataUri, topPerformer, outPath
     letter-spacing: 2px;
     text-transform: uppercase;
     margin-bottom: 8px;
-    text-shadow: 0 3px 10px rgba(0,0,0,0.7);
+    text-shadow: 0 3px 10px rgba(0,0,0,0.85);
   }
   .completed-pill {
     display: inline-block;
     padding: 6px 26px;
     border-radius: 999px;
     border: 2px solid #d4af37;
-    background: rgba(11, 20, 40, 0.72);
+    background: rgba(11, 20, 40, 0.78);
     color: #f8e3a1;
     font-size: 18px;
     font-weight: 800;
     letter-spacing: 2px;
   }
+
+  /* Dynamic MATCH RESULT header tinted with WINNING TEAM color */
   .title-wrap {
     position: absolute;
-    top: 120px;
+    top: 122px;
     left: 0;
     right: 0;
     text-align: center;
@@ -266,26 +316,27 @@ async function renderIntlCard(browser, match, heroDataUri, topPerformer, outPath
   .title-match, .title-result {
     font-weight: 900;
     line-height: 0.9;
-    background: linear-gradient(180deg, #2b6cb0 0%, #0a2540 55%, #051329 100%);
+    background: linear-gradient(180deg, ${winner.color} 0%, ${winner.dark} 88%);
     -webkit-background-clip: text;
     color: transparent;
     -webkit-text-stroke: 4px #e5c158;
-    filter: drop-shadow(0 12px 24px rgba(0,0,0,0.85));
+    filter: drop-shadow(0 12px 24px rgba(0,0,0,0.9));
   }
   .title-match { font-size: 112px; letter-spacing: 2px; }
   .title-result { font-size: 132px; letter-spacing: -1px; margin-top: 2px; }
+
   .hero-stage {
     position: absolute;
-    top: 268px;
-    left: 36px;
-    right: 36px;
-    height: 685px;
+    top: 270px;
+    left: 44px;
+    right: 44px;
+    height: 675px;
     display: flex;
     align-items: center;
     justify-content: center;
     overflow: hidden;
     border-radius: 18px;
-    z-index: 3;
+    z-index: 5;
   }
   .hero-img {
     width: 100%;
@@ -296,10 +347,10 @@ async function renderIntlCard(browser, match, heroDataUri, topPerformer, outPath
   }
   .perf-pill {
     position: absolute;
-    top: 905px;
+    top: 908px;
     left: 50%;
     transform: translateX(-50%);
-    background: rgba(5, 13, 30, 0.88);
+    background: rgba(5, 13, 30, 0.9);
     border: 1.5px solid #e5c158;
     padding: 7px 22px;
     border-radius: 999px;
@@ -312,7 +363,7 @@ async function renderIntlCard(browser, match, heroDataUri, topPerformer, outPath
   }
   .meta-bar {
     position: absolute;
-    bottom: 358px;
+    bottom: 356px;
     left: 50%;
     transform: translateX(-50%);
     width: 90%;
@@ -322,65 +373,75 @@ async function renderIntlCard(browser, match, heroDataUri, topPerformer, outPath
     letter-spacing: 1.5px;
     color: #e2e8f0;
     text-transform: uppercase;
-    z-index: 6;
-    text-shadow: 0 2px 10px rgba(0,0,0,0.9);
+    z-index: 7;
+    text-shadow: 0 2px 10px rgba(0,0,0,0.95);
   }
   .meta-dot { color: #22c55e; margin: 0 8px; }
+
+  /* Split scoreboard: LEFT = Team A color, RIGHT = Team B color */
   .scoreboard-card {
     position: absolute;
     bottom: 120px;
     left: 50%;
     transform: translateX(-50%);
     width: 90%;
-    height: 225px;
+    height: 222px;
     border-radius: 18px;
     border: 2.5px solid #d4af37;
-    background: linear-gradient(90deg, ${teamA.dark}ee 0%, #071426f2 50%, ${teamB.dark}ee 100%);
-    box-shadow: 0 18px 40px rgba(0,0,0,0.85), inset 0 0 40px rgba(212,175,55,0.12);
+    overflow: hidden;
+    box-shadow: 0 18px 40px rgba(0,0,0,0.9);
     display: grid;
-    grid-template-columns: 1fr 70px 1fr;
-    align-items: center;
-    padding: 0 28px;
+    grid-template-columns: 1fr 1fr;
     z-index: 6;
   }
-  .team-col { text-align: center; }
+  .team-panel {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 0 24px;
+    position: relative;
+  }
+  .team-left {
+    background: linear-gradient(135deg, ${teamA.color}ee 0%, ${teamA.dark}f5 100%);
+    border-right: 2px solid #d4af37;
+  }
+  .team-right {
+    background: linear-gradient(225deg, ${teamB.color}ee 0%, ${teamB.dark}f5 100%);
+    border-left: 2px solid #d4af37;
+  }
   .team-head {
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 10px;
-    margin-bottom: 4px;
+    margin-bottom: 2px;
   }
-  .flag { font-size: 32px; }
+  .flag-emoji { font-size: 30px; }
   .team-code { font-size: 28px; font-weight: 900; letter-spacing: 1px; color: #f8fafc; }
-  .team-sub { font-size: 14px; font-weight: 700; letter-spacing: 1.5px; color: #cbd5e1; margin-top: -2px; }
-  .score {
-    font-size: 64px;
-    font-weight: 900;
-    line-height: 1;
-    margin-top: 6px;
-  }
+  .team-sub { font-size: 14px; font-weight: 700; letter-spacing: 1.5px; color: #e2e8f0; margin-top: -2px; }
+  .score { font-size: 64px; font-weight: 900; line-height: 1; margin-top: 6px; }
   .score-slash { color: #e5c158; }
-  .overs-crr {
-    font-size: 18px;
-    font-weight: 700;
-    color: #cbd5e1;
-    margin-top: 6px;
-    letter-spacing: 0.5px;
-  }
+  .overs-crr { font-size: 18px; font-weight: 700; color: #f1f5f9; margin-top: 6px; letter-spacing: 0.5px; }
+
   .vs-circle {
-    width: 54px;
-    height: 54px;
-    margin: 0 auto;
+    position: absolute;
+    bottom: 204px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 56px;
+    height: 56px;
     border-radius: 50%;
-    background: #1e293b;
-    border: 2px solid #d4af37;
+    background: #0f172a;
+    border: 2.5px solid #d4af37;
     display: flex;
     align-items: center;
     justify-content: center;
     font-size: 20px;
     font-weight: 900;
     color: #f8e3a1;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.85);
+    z-index: 8;
   }
   .winner-ribbon {
     position: absolute;
@@ -397,8 +458,8 @@ async function renderIntlCard(browser, match, heroDataUri, topPerformer, outPath
     font-weight: 900;
     letter-spacing: 1px;
     text-transform: uppercase;
-    box-shadow: 0 10px 25px rgba(0,0,0,0.75);
-    z-index: 7;
+    box-shadow: 0 10px 25px rgba(0,0,0,0.8);
+    z-index: 8;
   }
   .series-strip {
     position: absolute;
@@ -414,7 +475,7 @@ async function renderIntlCard(browser, match, heroDataUri, topPerformer, outPath
     letter-spacing: 1.5px;
     color: #f1f5f9;
     white-space: nowrap;
-    z-index: 7;
+    z-index: 8;
   }
   .footer {
     position: absolute;
@@ -424,15 +485,17 @@ async function renderIntlCard(browser, match, heroDataUri, topPerformer, outPath
     text-align: center;
     font-size: 17px;
     font-weight: 600;
-    color: #94a3b8;
-    z-index: 7;
+    color: #cbd5e1;
+    z-index: 8;
   }
 </style>
 </head>
 <body>
-  <div class="bg-stadium"></div>
+  ${templateBase64 ? `<img class="bg-template" src="${templateBase64}" />` : `<div class="bg-fallback"></div>`}
+  ${flagUrlA ? `<img class="stadium-flag flag-left" src="${flagUrlA}" />` : ''}
+  ${flagUrlB ? `<img class="stadium-flag flag-right" src="${flagUrlB}" />` : ''}
   <div class="top-header">
-    <div class="series-title">${match.seriesTitle || `${teamA.name} VS ${teamB.name} â€¢ ${match.format || 'T20I'} SERIES`}</div>
+    <div class="series-title">${match.seriesTitle || `${teamA.name} VS ${teamB.name} • ${match.format || 'T20I'} SERIES`}</div>
     <div class="completed-pill">MATCH COMPLETED</div>
   </div>
   <div class="title-wrap">
@@ -442,32 +505,32 @@ async function renderIntlCard(browser, match, heroDataUri, topPerformer, outPath
   <div class="hero-stage">
     ${heroDataUri ? `<img class="hero-img" src="${heroDataUri}" />` : ''}
   </div>
-  <div class="perf-pill">BEST PERFORMER: ${topPerformer.name.toUpperCase()} â€¢ ${topPerformer.statLine} (${topPerformer.points} PTS)</div>
+  <div class="perf-pill">BEST PERFORMER: ${topPerformer.name.toUpperCase()} • ${topPerformer.statLine} (${topPerformer.points} PTS)</div>
   <div class="meta-bar">
-    ${match.matchLabel || match.format || 'T20I'} &nbsp;â€¢&nbsp; ${match.venue || ''} <span class="meta-dot">â—</span> MATCH COMPLETED
+    ${match.matchLabel || match.format || 'T20I'} &nbsp;•&nbsp; ${match.venue || ''} <span class="meta-dot">●</span> MATCH COMPLETED
   </div>
   <div class="scoreboard-card">
-    <div class="team-col">
-      <div class="team-head"><span class="flag">${teamA.flag}</span><span class="team-code">${teamA.short}</span></div>
+    <div class="team-panel team-left">
+      <div class="team-head"><span class="flag-emoji">${teamA.flag}</span><span class="team-code">${teamA.short}</span></div>
       <div class="team-sub">${teamA.name}</div>
       <div class="score">${String(match.scoreA).replace('/', '<span class="score-slash">/</span>')}</div>
-      <div class="overs-crr">${match.oversA} OVERS${crrA ? ` â€¢ CRR ${crrA}` : ''}</div>
+      <div class="overs-crr">${match.oversA} OVERS${crrA ? ` • CRR ${crrA}` : ''}</div>
     </div>
-    <div class="vs-circle">VS</div>
-    <div class="team-col">
-      <div class="team-head"><span class="flag">${teamB.flag}</span><span class="team-code">${teamB.short}</span></div>
+    <div class="team-panel team-right">
+      <div class="team-head"><span class="flag-emoji">${teamB.flag}</span><span class="team-code">${teamB.short}</span></div>
       <div class="team-sub">${teamB.name}</div>
       <div class="score">${String(match.scoreB).replace('/', '<span class="score-slash">/</span>')}</div>
-      <div class="overs-crr">${match.oversB} OVERS${crrB ? ` â€¢ CRR ${crrB}` : ''}</div>
+      <div class="overs-crr">${match.oversB} OVERS${crrB ? ` • CRR ${crrB}` : ''}</div>
     </div>
   </div>
+  <div class="vs-circle">VS</div>
   <div class="winner-ribbon">${winner.name} ${match.resultText}</div>
   <div class="series-strip">${seriesLine}</div>
-  <div class="footer">eviwibe.com &nbsp;â€¢&nbsp; exoticniche.com</div>
+  <div class="footer">eviwibe.com &nbsp;•&nbsp; exoticniche.com</div>
 </body>
 </html>`;
 
-    await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 15000 });
+    await page.setContent(html, { waitUntil: 'networkidle', timeout: 15000 }).catch(() => {});
     await page.waitForTimeout(400);
     await page.screenshot({ path: outPath, type: 'jpeg', quality: 92 });
     return outPath;
@@ -475,7 +538,6 @@ async function renderIntlCard(browser, match, heroDataUri, topPerformer, outPath
     await page.close();
   }
 }
-
 function buildCaption(match, topPerformer) {
   const winner = INTL_TEAMS[match.winner] || { name: match.winner, short: match.winner };
   const teamA = INTL_TEAMS[match.teamA] || { short: match.teamA, handle: '' };
@@ -485,10 +547,10 @@ function buildCaption(match, topPerformer) {
   const fmtTag = (match.format || 't20i').toLowerCase();
 
   return (
-    `${winner.name} ${match.resultText}! ðŸ”¥\n` +
+    `${winner.name} ${match.resultText}! Ã°Å¸â€Â¥\n` +
     `${teamA.short}: ${match.scoreA} (${match.oversA}) vs ${teamB.short}: ${match.scoreB} (${match.oversB})\n` +
     `${seriesLine}\n` +
-    `Best Performer: ${topPerformer.name} â€” ${topPerformer.statLine} (${topPerformer.points} pts) â­\n\n` +
+    `Best Performer: ${topPerformer.name} Ã¢â‚¬â€ ${topPerformer.statLine} (${topPerformer.points} pts) Ã¢Â­Â\n\n` +
     `Drop your thoughts on the match below! ${handles}\n\n` +
     `#${teamA.short.toLowerCase()}vs${teamB.short.toLowerCase()} #${fmtTag} #${teamA.short.toLowerCase()} #${teamB.short.toLowerCase()} ` +
     `#teamindia #indiancricket #cricket #cricketnews #matchresult #internationalcricket ` +
@@ -530,7 +592,7 @@ async function publishToInstagram(imagePath, caption) {
 async function main() {
   const rawPayload = (process.env.INTL_MATCH_JSON || '').trim();
   if (!rawPayload) {
-    console.log('No INTL_MATCH_JSON provided â€” ready for international match results.');
+    console.log('No INTL_MATCH_JSON provided Ã¢â‚¬â€ ready for international match results.');
     return;
   }
 
