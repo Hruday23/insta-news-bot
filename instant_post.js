@@ -1,8 +1,10 @@
 import { GoogleGenAI, Type } from '@google/genai';
 
-const targetUrl = (process.env.INSTANT_URL || '').trim();
-if (!targetUrl || !targetUrl.startsWith('http')) {
-  console.error('Missing or invalid INSTANT_URL:', targetUrl);
+const rawInput = (process.env.INSTANT_URL || '').trim();
+const urlMatch = rawInput.match(/https?:\/\/[^\s"'<>]+/i);
+const targetUrl = urlMatch ? urlMatch[0] : '';
+if (!targetUrl) {
+  console.error('No valid URL found in INSTANT_URL:', rawInput);
   process.exit(1);
 }
 
