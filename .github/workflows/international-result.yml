@@ -2,8 +2,14 @@ name: International Match Result Poster
 
 on:
   schedule:
-    # Auto-check every 30 mins
-    - cron: '*/30 * * * *'
+    # 9:00 AM IST (03:30 UTC)
+    - cron: '30 3 * * *'
+    # 2:00 PM IST (08:30 UTC)
+    - cron: '30 8 * * *'
+    # 8:00 PM IST (14:30 UTC)
+    - cron: '30 14 * * *'
+    # 11:00 PM IST (17:30 UTC)
+    - cron: '30 17 * * *'
   repository_dispatch:
     types: [intl-match-result]
   workflow_dispatch:
