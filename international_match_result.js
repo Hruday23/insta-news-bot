@@ -17,17 +17,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Official International Team Colors, Flags & Handles
 const INTL_TEAMS = {
-  IND: { name: 'INDIA', short: 'IND', flag: 'Ã°Å¸â€¡Â®Ã°Å¸â€¡Â³', color: '#0B5ED7', dark: '#041E42', handle: 'indiancricketteam' },
-  AUS: { name: 'AUSTRALIA', short: 'AUS', flag: 'Ã°Å¸â€¡Â¦Ã°Å¸â€¡Âº', color: '#1B5E20', dark: '#0A290C', handle: 'cricketcomau' },
-  ENG: { name: 'ENGLAND', short: 'ENG', flag: 'Ã°Å¸ÂÂ´Ã³Â ÂÂ§Ã³Â ÂÂ¢Ã³Â ÂÂ¥Ã³Â ÂÂ®Ã³Â ÂÂ§Ã³Â ÂÂ¿', color: '#1338BE', dark: '#071447', handle: 'englandcricket' },
-  SA:  { name: 'SOUTH AFRICA', short: 'SA', flag: 'Ã°Å¸â€¡Â¿Ã°Å¸â€¡Â¦', color: '#006847', dark: '#00261A', handle: 'proteasmen' },
-  NZ:  { name: 'NEW ZEALAND', short: 'NZ', flag: 'Ã°Å¸â€¡Â³Ã°Å¸â€¡Â¿', color: '#1F2937', dark: '#030712', handle: 'blackcapsnz' },
-  PAK: { name: 'PAKISTAN', short: 'PAK', flag: 'Ã°Å¸â€¡ÂµÃ°Å¸â€¡Â°', color: '#01411C', dark: '#001A0B', handle: 'therealpcb' },
-  SL:  { name: 'SRI LANKA', short: 'SL', flag: 'Ã°Å¸â€¡Â±Ã°Å¸â€¡Â°', color: '#0F2B6B', dark: '#05102B', handle: 'officialslc' },
-  WI:  { name: 'WEST INDIES', short: 'WI', flag: 'Ã°Å¸ÂÂÃ¯Â¸Â', color: '#7B001C', dark: '#2E000A', handle: 'windiescricket' },
-  BAN: { name: 'BANGLADESH', short: 'BAN', flag: 'Ã°Å¸â€¡Â§Ã°Å¸â€¡Â©', color: '#006A4E', dark: '#00291E', handle: 'bcbtigercricket' },
-  AFG: { name: 'AFGHANISTAN', short: 'AFG', flag: 'Ã°Å¸â€¡Â¦Ã°Å¸â€¡Â«', color: '#0057B8', dark: '#00204A', handle: 'afghanistancricketboard' },
-  ZIM: { name: 'ZIMBABWE', short: 'ZIM', flag: 'Ã°Å¸â€¡Â¿Ã°Å¸â€¡Â¼', color: '#D40000', dark: '#4A0000', handle: 'zimbabwecricket' },
+  IND: { name: 'INDIA', short: 'IND', flag: 'ÃƒÆ’Ã‚Â°Ãƒâ€¦Ã‚Â¸ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¡Ãƒâ€šÃ‚Â®ÃƒÆ’Ã‚Â°Ãƒâ€¦Ã‚Â¸ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¡Ãƒâ€šÃ‚Â³', color: '#0B5ED7', dark: '#041E42', handle: 'indiancricketteam' },
+  AUS: { name: 'AUSTRALIA', short: 'AUS', flag: 'ÃƒÆ’Ã‚Â°Ãƒâ€¦Ã‚Â¸ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¡Ãƒâ€šÃ‚Â¦ÃƒÆ’Ã‚Â°Ãƒâ€¦Ã‚Â¸ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¡Ãƒâ€šÃ‚Âº', color: '#1B5E20', dark: '#0A290C', handle: 'cricketcomau' },
+  ENG: { name: 'ENGLAND', short: 'ENG', flag: 'ÃƒÆ’Ã‚Â°Ãƒâ€¦Ã‚Â¸Ãƒâ€šÃ‚ÂÃƒâ€šÃ‚Â´ÃƒÆ’Ã‚Â³Ãƒâ€šÃ‚Â Ãƒâ€šÃ‚ÂÃƒâ€šÃ‚Â§ÃƒÆ’Ã‚Â³Ãƒâ€šÃ‚Â Ãƒâ€šÃ‚ÂÃƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â³Ãƒâ€šÃ‚Â Ãƒâ€šÃ‚ÂÃƒâ€šÃ‚Â¥ÃƒÆ’Ã‚Â³Ãƒâ€šÃ‚Â Ãƒâ€šÃ‚ÂÃƒâ€šÃ‚Â®ÃƒÆ’Ã‚Â³Ãƒâ€šÃ‚Â Ãƒâ€šÃ‚ÂÃƒâ€šÃ‚Â§ÃƒÆ’Ã‚Â³Ãƒâ€šÃ‚Â Ãƒâ€šÃ‚ÂÃƒâ€šÃ‚Â¿', color: '#1338BE', dark: '#071447', handle: 'englandcricket' },
+  SA:  { name: 'SOUTH AFRICA', short: 'SA', flag: 'ÃƒÆ’Ã‚Â°Ãƒâ€¦Ã‚Â¸ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¡Ãƒâ€šÃ‚Â¿ÃƒÆ’Ã‚Â°Ãƒâ€¦Ã‚Â¸ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¡Ãƒâ€šÃ‚Â¦', color: '#006847', dark: '#00261A', handle: 'proteasmen' },
+  NZ:  { name: 'NEW ZEALAND', short: 'NZ', flag: 'ÃƒÆ’Ã‚Â°Ãƒâ€¦Ã‚Â¸ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¡Ãƒâ€šÃ‚Â³ÃƒÆ’Ã‚Â°Ãƒâ€¦Ã‚Â¸ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¡Ãƒâ€šÃ‚Â¿', color: '#1F2937', dark: '#030712', handle: 'blackcapsnz' },
+  PAK: { name: 'PAKISTAN', short: 'PAK', flag: 'ÃƒÆ’Ã‚Â°Ãƒâ€¦Ã‚Â¸ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¡Ãƒâ€šÃ‚ÂµÃƒÆ’Ã‚Â°Ãƒâ€¦Ã‚Â¸ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¡Ãƒâ€šÃ‚Â°', color: '#01411C', dark: '#001A0B', handle: 'therealpcb' },
+  SL:  { name: 'SRI LANKA', short: 'SL', flag: 'ÃƒÆ’Ã‚Â°Ãƒâ€¦Ã‚Â¸ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¡Ãƒâ€šÃ‚Â±ÃƒÆ’Ã‚Â°Ãƒâ€¦Ã‚Â¸ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¡Ãƒâ€šÃ‚Â°', color: '#0F2B6B', dark: '#05102B', handle: 'officialslc' },
+  WI:  { name: 'WEST INDIES', short: 'WI', flag: 'ÃƒÆ’Ã‚Â°Ãƒâ€¦Ã‚Â¸Ãƒâ€šÃ‚ÂÃƒâ€šÃ‚ÂÃƒÆ’Ã‚Â¯Ãƒâ€šÃ‚Â¸Ãƒâ€šÃ‚Â', color: '#7B001C', dark: '#2E000A', handle: 'windiescricket' },
+  BAN: { name: 'BANGLADESH', short: 'BAN', flag: 'ÃƒÆ’Ã‚Â°Ãƒâ€¦Ã‚Â¸ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¡Ãƒâ€šÃ‚Â§ÃƒÆ’Ã‚Â°Ãƒâ€¦Ã‚Â¸ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¡Ãƒâ€šÃ‚Â©', color: '#006A4E', dark: '#00291E', handle: 'bcbtigercricket' },
+  AFG: { name: 'AFGHANISTAN', short: 'AFG', flag: 'ÃƒÆ’Ã‚Â°Ãƒâ€¦Ã‚Â¸ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¡Ãƒâ€šÃ‚Â¦ÃƒÆ’Ã‚Â°Ãƒâ€¦Ã‚Â¸ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¡Ãƒâ€šÃ‚Â«', color: '#0057B8', dark: '#00204A', handle: 'afghanistancricketboard' },
+  ZIM: { name: 'ZIMBABWE', short: 'ZIM', flag: 'ÃƒÆ’Ã‚Â°Ãƒâ€¦Ã‚Â¸ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¡Ãƒâ€šÃ‚Â¿ÃƒÆ’Ã‚Â°Ãƒâ€¦Ã‚Â¸ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¡Ãƒâ€šÃ‚Â¼', color: '#D40000', dark: '#4A0000', handle: 'zimbabwecricket' },
 };
 
 function getPostedIds() {
@@ -97,9 +97,9 @@ function formatSeriesStatus(match) {
   const wB = Number(match.seriesWinsB ?? 0);
   const total = Number(match.seriesLength || 0);
   const prefix = total ? `${total}-MATCH SERIES ` : 'SERIES ';
-  if (wA === wB) return `${prefix}LEVEL ${wA}Ã¢â‚¬â€œ${wB}`;
-  if (wA > wB) return `${teamA} LEADS ${prefix}${wA}Ã¢â‚¬â€œ${wB}`;
-  return `${teamB} LEADS ${prefix}${wB}Ã¢â‚¬â€œ${wA}`;
+  if (wA === wB) return `${prefix}LEVEL ${wA}ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ${wB}`;
+  if (wA > wB) return `${teamA} LEADS ${prefix}${wA}ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ${wB}`;
+  return `${teamB} LEADS ${prefix}${wB}ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ${wA}`;
 }
 
 // Fetch celebration/match photo or player jersey portrait
@@ -207,6 +207,9 @@ const FLAG_CDN = {
   AFG: 'https://flagcdn.com/w320/af.png',
   ZIM: 'https://flagcdn.com/w320/zw.png',
 };
+
+// Map team codes to high-res SVG flags via flagcdn.com for crisp stadium stand overlays
+
 
 async function renderIntlCard(browser, match, heroDataUri, topPerformer, outPath = OUT_JPG) {
   const teamA = INTL_TEAMS[match.teamA] || { name: match.teamA, short: match.teamA, flag: '', color: '#0B5ED7', dark: '#041E42' };
@@ -495,7 +498,7 @@ async function renderIntlCard(browser, match, heroDataUri, topPerformer, outPath
   ${flagUrlA ? `<img class="stadium-flag flag-left" src="${flagUrlA}" />` : ''}
   ${flagUrlB ? `<img class="stadium-flag flag-right" src="${flagUrlB}" />` : ''}
   <div class="top-header">
-    <div class="series-title">${match.seriesTitle || `${teamA.name} VS ${teamB.name} • ${match.format || 'T20I'} SERIES`}</div>
+    <div class="series-title">${match.seriesTitle || `${teamA.name} VS ${teamB.name} â€¢ ${match.format || 'T20I'} SERIES`}</div>
     <div class="completed-pill">MATCH COMPLETED</div>
   </div>
   <div class="title-wrap">
@@ -505,28 +508,28 @@ async function renderIntlCard(browser, match, heroDataUri, topPerformer, outPath
   <div class="hero-stage">
     ${heroDataUri ? `<img class="hero-img" src="${heroDataUri}" />` : ''}
   </div>
-  <div class="perf-pill">BEST PERFORMER: ${topPerformer.name.toUpperCase()} • ${topPerformer.statLine} (${topPerformer.points} PTS)</div>
+  <div class="perf-pill">BEST PERFORMER: ${topPerformer.name.toUpperCase()} â€¢ ${topPerformer.statLine} (${topPerformer.points} PTS)</div>
   <div class="meta-bar">
-    ${match.matchLabel || match.format || 'T20I'} &nbsp;•&nbsp; ${match.venue || ''} <span class="meta-dot">●</span> MATCH COMPLETED
+    ${match.matchLabel || match.format || 'T20I'} &nbsp;â€¢&nbsp; ${match.venue || ''} <span class="meta-dot">â—</span> MATCH COMPLETED
   </div>
   <div class="scoreboard-card">
     <div class="team-panel team-left">
       <div class="team-head"><span class="flag-emoji">${teamA.flag}</span><span class="team-code">${teamA.short}</span></div>
       <div class="team-sub">${teamA.name}</div>
       <div class="score">${String(match.scoreA).replace('/', '<span class="score-slash">/</span>')}</div>
-      <div class="overs-crr">${match.oversA} OVERS${crrA ? ` • CRR ${crrA}` : ''}</div>
+      <div class="overs-crr">${match.oversA} OVERS${crrA ? ` â€¢ CRR ${crrA}` : ''}</div>
     </div>
     <div class="team-panel team-right">
       <div class="team-head"><span class="flag-emoji">${teamB.flag}</span><span class="team-code">${teamB.short}</span></div>
       <div class="team-sub">${teamB.name}</div>
       <div class="score">${String(match.scoreB).replace('/', '<span class="score-slash">/</span>')}</div>
-      <div class="overs-crr">${match.oversB} OVERS${crrB ? ` • CRR ${crrB}` : ''}</div>
+      <div class="overs-crr">${match.oversB} OVERS${crrB ? ` â€¢ CRR ${crrB}` : ''}</div>
     </div>
   </div>
   <div class="vs-circle">VS</div>
   <div class="winner-ribbon">${winner.name} ${match.resultText}</div>
   <div class="series-strip">${seriesLine}</div>
-  <div class="footer">eviwibe.com &nbsp;•&nbsp; exoticniche.com</div>
+  <div class="footer">eviwibe.com &nbsp;â€¢&nbsp; exoticniche.com</div>
 </body>
 </html>`;
 
@@ -547,10 +550,10 @@ function buildCaption(match, topPerformer) {
   const fmtTag = (match.format || 't20i').toLowerCase();
 
   return (
-    `${winner.name} ${match.resultText}! Ã°Å¸â€Â¥\n` +
+    `${winner.name} ${match.resultText}! ÃƒÆ’Ã‚Â°Ãƒâ€¦Ã‚Â¸ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒâ€šÃ‚Â¥\n` +
     `${teamA.short}: ${match.scoreA} (${match.oversA}) vs ${teamB.short}: ${match.scoreB} (${match.oversB})\n` +
     `${seriesLine}\n` +
-    `Best Performer: ${topPerformer.name} Ã¢â‚¬â€ ${topPerformer.statLine} (${topPerformer.points} pts) Ã¢Â­Â\n\n` +
+    `Best Performer: ${topPerformer.name} ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ${topPerformer.statLine} (${topPerformer.points} pts) ÃƒÆ’Ã‚Â¢Ãƒâ€šÃ‚Â­Ãƒâ€šÃ‚Â\n\n` +
     `Drop your thoughts on the match below! ${handles}\n\n` +
     `#${teamA.short.toLowerCase()}vs${teamB.short.toLowerCase()} #${fmtTag} #${teamA.short.toLowerCase()} #${teamB.short.toLowerCase()} ` +
     `#teamindia #indiancricket #cricket #cricketnews #matchresult #internationalcricket ` +
@@ -592,7 +595,7 @@ async function publishToInstagram(imagePath, caption) {
 async function main() {
   const rawPayload = (process.env.INTL_MATCH_JSON || '').trim();
   if (!rawPayload) {
-    console.log('No INTL_MATCH_JSON provided Ã¢â‚¬â€ ready for international match results.');
+    console.log('No INTL_MATCH_JSON provided ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ready for international match results.');
     return;
   }
 
