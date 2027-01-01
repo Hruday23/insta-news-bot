@@ -23,7 +23,10 @@ jobs:
 
       - run: npm ci
 
-      - name: Run instant link publisher
+      - name: Install Playwright Chromium (if needed)
+        run: npx playwright install --with-deps chromium || true
+
+      - name: Run regular pipeline with shared link
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
@@ -32,4 +35,4 @@ jobs:
           CLOUDINARY_API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
           CLOUDINARY_API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
           INSTANT_URL: ${{ github.event.client_payload.url || inputs.url }}
-        run: node instant_post.js
+        run: node index.js
