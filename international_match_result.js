@@ -605,6 +605,9 @@ Check strictly:
   }
 }
 
+// Gemini Vision QA check on the final rendered scorecard image
+
+
 async function main() {
   console.log('[Auto-Fetch] Checking for new unposted completed international matches...');
   const match = await autoFetchLatestUnpostedMatch();
