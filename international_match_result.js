@@ -459,14 +459,111 @@ async function publishToInstagram(imagePath, caption) {
   }
 }
 
-async function main() {
-  const rawPayload = (process.env.INTL_MATCH_JSON || '').trim();
-  if (!rawPayload) {
-    console.log('No INTL_MATCH_JSON provided.');
-    return;
+async function autoFetchLatestUnpostedMatch() {
+  const postedIds = getPostedIds();
+  const baseUrl = 'https://cricbuzz-live.vercel.app';
+
+  console.log('[Auto-Fetch] Checking recent international matches...');
+  const res = await fetch(`${baseUrl}/v1/matches/recent?type=international`);
+  if (!res.ok) throw new Error(`Recent matches API returned HTTP ${res.status}`);
+  const json = await res.json();
+  const matches = json?.data?.matches || [];
+
+  for (const m of matches) {
+    const matchId = `intl-${m.id}`;
+    if (!m.id || postedIds.includes(matchId)) continue;
+
+    const overview = String(m.overview || '').trim();
+    if (!/won by/i.test(overview)) continue; // only completed matches with a result
+
+    const teams = Array.isArray(m.teams) ? m.teams : [];
+    if (teams.length < 2) continue;
+
+    // Parse team codes and scores
+    const parseCode = (name = '') => {
+      const upper = name.toUpperCase();
+      for (const [code, info] of Object.entries(INTL_TEAMS)) {
+        if (upper.includes(info.name) || upper.startsWith(code)) return code;
+      }
+      return upper.replace(/[^A-Z]/g, '').slice(0, 3) || 'IND';
+    };
+
+    const parseScore = (raw = '') => {
+      const scoreMatch = String(raw).match(/(\d+(?:\/\d+)?)/);
+      const ovMatch = String(raw).match(/\(([\d.]+)\s*ov/i);
+      return {
+        score: scoreMatch ? scoreMatch[1] : '0/0',
+        overs: ovMatch ? ovMatch[1] : '20.0',
+      };
+    };
+
+    const teamA = parseCode(teams[0]?.team || '');
+    const teamB = parseCode(teams[1]?.team || '');
+    const sA = parseScore(teams[0]?.run || '');
+    const sB = parseScore(teams[1]?.run || '');
+
+    const winnerName = overview.split(/won by/i)[0].trim();
+    const winner = parseCode(winnerName);
+    const marginMatch = overview.match(/(won by .*)/i);
+    const resultText = marginMatch ? marginMatch[1].toUpperCase() : overview.toUpperCase();
+
+    // Fetch live/detail scorecard for player stats if available
+    let players = [];
+    try {
+      const detailRes = await fetch(`${baseUrl}/v1/score/${m.id}`);
+      if (detailRes.ok) {
+        const detailJson = await detailRes.json();
+        const d = detailJson?.data || {};
+        if (d.batsmanOne && d.batsmanOneRun) {
+          players.push({
+            name: d.batsmanOne,
+            team: winner,
+            runs: Number(d.batsmanOneRun) || 0,
+            balls: String(d.batsmanOneBall || '').replace(/[^\d]/g, ''),
+          });
+        }
+      }
+    } catch {}
+
+    return {
+      matchId,
+      seriesTitle: m.title || `${INTL_TEAMS[teamA]?.name || teamA} VS ${INTL_TEAMS[teamB]?.name || teamB}`,
+      matchLabel: 'INTERNATIONAL',
+      format: /test/i.test(m.title || '') ? 'TEST' : /odi/i.test(m.title || '') ? 'ODI' : 'T20I',
+      venue: String(m.timeAndPlace?.place || '').replace(/^at\s+/i, '').toUpperCase(),
+      teamA,
+      teamB,
+      scoreA: sA.score,
+      oversA: sA.overs,
+      scoreB: sB.score,
+      oversB: sB.overs,
+      winner,
+      resultText,
+      seriesStatusText: overview.toUpperCase(),
+      players,
+    };
   }
 
-  const match = JSON.parse(rawPayload);
+  return null;
+}
+
+async function main() {
+  const rawPayload = (process.env.INTL_MATCH_JSON || '').trim();
+  let match = null;
+
+  if (rawPayload) {
+    console.log('[Mode] Manual JSON payload provided.');
+    match = JSON.parse(rawPayload);
+  } else {
+    console.log('[Mode] No JSON provided — running auto-fetch for unposted international results.');
+    match = await autoFetchLatestUnpostedMatch();
+    if (!match) {
+      console.log('[Auto-Fetch] No new unposted completed international matches right now.');
+      return;
+    }
+    console.log(`[Auto-Fetch] Found unposted match: ${match.matchId} (${match.teamA} vs ${match.teamB})`);
+  }
+
   if (getPostedIds().includes(match.matchId)) {
     console.log(`[Skip] Match ${match.matchId} already posted.`);
     return;
