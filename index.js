@@ -1,3 +1,4 @@
+import { getInstantArticle } from './instant_article.js';
 import 'dotenv/config';
 import fs from 'fs';
 import path from 'path';
@@ -219,7 +220,7 @@ async function generateGeminiContentWithFallback(params) {
   const availableModels = GEMINI_MODELS.filter((m) => !exhaustedDailyModels.has(m));
   if (availableModels.length === 0) {
     if (backupApiKey && activeApiKey !== backupApiKey) {
-      console.warn('Primary Gemini key daily quota exhausted — switching to backup API key.');
+      console.warn('Primary Gemini key daily quota exhausted â€” switching to backup API key.');
       activeApiKey = backupApiKey;
       ai = new GoogleGenAI({ apiKey: activeApiKey });
       exhaustedDailyModels.clear();
@@ -260,7 +261,7 @@ async function generateGeminiContentWithFallback(params) {
 
   if (exhaustedDailyModels.size >= GEMINI_MODELS.length) {
     if (backupApiKey && activeApiKey !== backupApiKey) {
-      console.warn('Primary Gemini key daily quota exhausted — switching to backup API key.');
+      console.warn('Primary Gemini key daily quota exhausted â€” switching to backup API key.');
       activeApiKey = backupApiKey;
       ai = new GoogleGenAI({ apiKey: activeApiKey });
       exhaustedDailyModels.clear();
@@ -561,7 +562,7 @@ async function fetchEditorialImageFromArticle(browser, articleUrl, headline, exp
       return dataUri;
     }
   } catch {
-    // Publisher blocked headless fetch or timed out — fall through to Bing editorial search
+    // Publisher blocked headless fetch or timed out â€” fall through to Bing editorial search
   } finally {
     await page.close();
   }
@@ -903,8 +904,8 @@ Details: ${snippet}`,
           '4) caption: engaging 2-sentence Instagram caption ending with a respectful, appropriate comment prompt, followed by 4 niche hashtags plus #eviwibe, ' +
           '5) storyMood: one of ["tragic_somber", "serious_investigative", "dramatic_tense", "tech_futuristic", "hype_celebratory"], ' +
           '6) isSensitiveOrTragic: true if the news involves death, mourning, injury, tragedy, war, or disaster; otherwise false, ' +
-          '7) audioSearchQueries: an ordered list of 4 specific, real-world popular songs or instrumental track titles (e.g. "Interstellar Hans Zimmer", "Unstoppable Sia", or "Sad Emotional Piano" for tragic/war/death news) tailored to the exact mood of the story and Indian/global audience—never include party/happy songs if isSensitiveOrTragic is true, ' +
-          '8) tagEntities: up to 4 exact real-world names of specific people, cricket boards/leagues (ONLY for cricket news), or companies/health agencies (e.g. "WHO", "ICMR", "Samsung India") directly featured in the story. Return [] if no specific organization or public figure should be tagged—never output bare country names like "India", and ' +
+          '7) audioSearchQueries: an ordered list of 4 specific, real-world popular songs or instrumental track titles (e.g. "Interstellar Hans Zimmer", "Unstoppable Sia", or "Sad Emotional Piano" for tragic/war/death news) tailored to the exact mood of the story and Indian/global audienceâ€”never include party/happy songs if isSensitiveOrTragic is true, ' +
+          '8) tagEntities: up to 4 exact real-world names of specific people, cricket boards/leagues (ONLY for cricket news), or companies/health agencies (e.g. "WHO", "ICMR", "Samsung India") directly featured in the story. Return [] if no specific organization or public figure should be taggedâ€”never output bare country names like "India", and ' +
           '9) locationQuery: primary country, city, or stadium name related to the story for Instagram location tagging (e.g. "India", "Cape Town", "Mumbai", "Bengaluru"), or "" if none applies.',
         responseMimeType: 'application/json',
         responseSchema: {
@@ -953,7 +954,7 @@ Details: ${snippet}`,
     return data;
   } catch (err) {
     if (err instanceof DailyQuotaExhaustedError) {
-      console.warn('Gemini daily quota exhausted — using fallback copy generator so Reel/Post still publishes.');
+      console.warn('Gemini daily quota exhausted â€” using fallback copy generator so Reel/Post still publishes.');
       return buildFallbackNewsCopy(title, snippet, niche);
     }
     throw err;
@@ -1171,7 +1172,7 @@ async function fetchInstagramAudioForStory({ isSadNews = false, audioSearchQueri
         console.warn(`ig_audio search error for "${trackQuery}": ${err.message}`);
       }
     }
-    console.log(`Track #${i + 1} ("${trackQuery}") not available in IG Audio API — checking next...`);
+    console.log(`Track #${i + 1} ("${trackQuery}") not available in IG Audio API â€” checking next...`);
   }
 
   // Fallback: fetch default trending Instagram audio (no search_query)
@@ -1794,10 +1795,37 @@ async function publishReelToInstagram(
 
 async function checkAndPostNews() {
   const state = getState();
-  const selectedPool = FEEDS_BY_NICHE[activeNiche] || NICHE_FEEDS;
-  const orderedFeeds = Array.from({ length: selectedPool.length }, (_, i) =>
-    selectedPool[(state.turn + i) % selectedPool.length]
-  );
+  const instantArticle = await getInstantArticle();
+
+  if (instantArticle?.skipped) {
+    console.log(`[Instant Mode] Already posted — skipping: ${instantArticle.title}`);
+    return;
+  }
+
+  let orderedFeeds;
+  if (instantArticle && !instantArticle.skipped) {
+    orderedFeeds = [
+      {
+        key: activeNiche === 'general' ? 'viral' : activeNiche,
+        niche: 'Instant Shared News',
+        url: null,
+        instantItems: [
+          {
+            title: instantArticle.title,
+            link: instantArticle.link,
+            contentSnippet: instantArticle.description || instantArticle.title,
+            pubDate: new Date().toISOString(),
+            isoDate: new Date().toISOString(),
+          },
+        ],
+      },
+    ];
+  } else {
+    const selectedPool = FEEDS_BY_NICHE[activeNiche] || NICHE_FEEDS;
+    orderedFeeds = Array.from({ length: selectedPool.length }, (_, i) =>
+      selectedPool[(state.turn + i) % selectedPool.length]
+    );
+  }
 
   const browser = await chromium.launch();
   let postedThisRun = false;
@@ -1812,11 +1840,15 @@ async function checkAndPostNews() {
       console.log(`[${new Date().toLocaleTimeString()}] Checking ${feedSource.niche} feed (${postMode})...`);
 
       let feed;
-      try {
-        feed = await fetchFeedWithRetry(feedSource.url);
-      } catch (feedErr) {
-        console.warn(`Skipping ${feedSource.niche} feed due to fetch error: ${feedErr.message}`);
-        continue;
+      if (feedSource.instantItems) {
+        feed = { items: feedSource.instantItems };
+      } else {
+        try {
+          feed = await fetchFeedWithRetry(feedSource.url);
+        } catch (feedErr) {
+          console.warn(`Skipping ${feedSource.niche} feed due to fetch error: ${feedErr.message}`);
+          continue;
+        }
       }
       if (!feed || !Array.isArray(feed.items)) continue;
 
@@ -1842,7 +1874,7 @@ async function checkAndPostNews() {
 
       for (const item of latestItems) {
         if (storiesEvaluated >= MAX_STORIES_PER_RUN) {
-          console.log(`Reached ${MAX_STORIES_PER_RUN} candidate checks for [${activeNiche}] — stopping early to conserve Gemini quota.`);
+          console.log(`Reached ${MAX_STORIES_PER_RUN} candidate checks for [${activeNiche}] â€” stopping early to conserve Gemini quota.`);
           break;
         }
         if (!item.link || state.links.includes(item.link)) continue;
@@ -1873,7 +1905,7 @@ async function checkAndPostNews() {
           });
           if (isIplStory(item.title, item.contentSnippet, feedSource.niche)) {
             verifiedHandles = [...new Set([...ALL_IPL_TEAM_HANDLES, ...verifiedHandles])];
-            console.log('IPL story detected — tagging @iplt20, @bcci, and all 10 IPL franchises.');
+            console.log('IPL story detected â€” tagging @iplt20, @bcci, and all 10 IPL franchises.');
           }
 
           const locationId = await resolveInstagramLocationId(copy.locationQuery);
@@ -1889,7 +1921,7 @@ async function checkAndPostNews() {
             let isFromStaticImage = false;
             let rawVideoPath = await searchAndDownloadVideo(browser, copy.imageKeyword, copy.cardHeadline);
             if (!rawVideoPath) {
-              console.log(`No title-verified video clip for "${copy.imageKeyword}" — falling back to animated photo.`);
+              console.log(`No title-verified video clip for "${copy.imageKeyword}" â€” falling back to animated photo.`);
               const fallbackImg =
                 (await fetchEditorialImageFromArticle(browser, item.link, copy.cardHeadline, copy.imageKeyword)) ||
                 (await searchImageViaPlaywright(browser, copy.imageKeyword, copy.cardHeadline));
@@ -1899,7 +1931,7 @@ async function checkAndPostNews() {
               }
             }
             if (!rawVideoPath) {
-              console.log(`No usable video or verified photo for "${copy.imageKeyword}" — skipping.`);
+              console.log(`No usable video or verified photo for "${copy.imageKeyword}" â€” skipping.`);
               continue;
             }
 
@@ -1920,7 +1952,7 @@ async function checkAndPostNews() {
                 audioSearchQueries: copy.audioSearchQueries,
               });
               if (!selectedAudio) {
-                console.warn('No matching or trending audio returned from ig_audio API — publishing Reel cleanly without audio.');
+                console.warn('No matching or trending audio returned from ig_audio API â€” publishing Reel cleanly without audio.');
               }
             }
 
@@ -1966,7 +1998,7 @@ async function checkAndPostNews() {
               (await searchImageViaPlaywright(browser, copy.imageKeyword, copy.cardHeadline));
 
             if (!articleImageBase64) {
-              console.log(`No vision-verified photo for "${copy.imageKeyword}" — skipping.`);
+              console.log(`No vision-verified photo for "${copy.imageKeyword}" â€” skipping.`);
               continue;
             }
             console.log(`Vision-verified photo attached (${copy.imageKeyword}).`);
