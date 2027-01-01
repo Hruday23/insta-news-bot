@@ -1,13 +1,17 @@
 name: WPL & IPL Match Result Poster
 
 on:
+  # Auto-check every 15 mins between 9:30 PM – 12:30 AM IST (16:00 – 19:00 UTC) during Jan–Feb WPL window
+  schedule:
+    - cron: '*/15 16-19 14-31 1 *'
+    - cron: '*/15 16-19 1-7 2 *'
   repository_dispatch:
     types: [match-result]
   workflow_dispatch:
     inputs:
       match_json:
-        description: "Match result JSON payload"
-        required: true
+        description: "Match result JSON payload (optional if auto-fetching)"
+        required: false
         type: string
 
 permissions:
@@ -35,7 +39,7 @@ jobs:
           CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
           CLOUDINARY_API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
           CLOUDINARY_API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
-          MATCH_PAYLOAD_JSON: ${{ github.event.client_payload.match_json || inputs.match_json }}
+          MATCH_PAYLOAD_JSON: ${{ github.event.client_payload.match_json || inputs.match_json || '' }}
         run: node ipl_wpl_match_result.js
 
       - name: Commit posted-ipl.json
