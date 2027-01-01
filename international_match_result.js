@@ -1,3 +1,4 @@
+import { GoogleGenAI, Type } from '@google/genai';
 import 'dotenv/config';
 import fs from 'fs';
 import { chromium } from 'playwright';
@@ -16,17 +17,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Official International Team Colors, Flags & Handles
 const INTL_TEAMS = {
-  IND: { name: 'INDIA', short: 'IND', flag: '🇮🇳', color: '#0B5ED7', dark: '#041E42', handle: 'indiancricketteam' },
-  AUS: { name: 'AUSTRALIA', short: 'AUS', flag: '🇦🇺', color: '#1B5E20', dark: '#0A290C', handle: 'cricketcomau' },
-  ENG: { name: 'ENGLAND', short: 'ENG', flag: '🏴󠁧󠁢󠁥󠁮󠁧󠁿', color: '#1338BE', dark: '#071447', handle: 'englandcricket' },
-  SA:  { name: 'SOUTH AFRICA', short: 'SA', flag: '🇿🇦', color: '#006847', dark: '#00261A', handle: 'proteasmen' },
-  NZ:  { name: 'NEW ZEALAND', short: 'NZ', flag: '🇳🇿', color: '#1F2937', dark: '#030712', handle: 'blackcapsnz' },
-  PAK: { name: 'PAKISTAN', short: 'PAK', flag: '🇵🇰', color: '#01411C', dark: '#001A0B', handle: 'therealpcb' },
-  SL:  { name: 'SRI LANKA', short: 'SL', flag: '🇱🇰', color: '#0F2B6B', dark: '#05102B', handle: 'officialslc' },
-  WI:  { name: 'WEST INDIES', short: 'WI', flag: '🏝️', color: '#7B001C', dark: '#2E000A', handle: 'windiescricket' },
-  BAN: { name: 'BANGLADESH', short: 'BAN', flag: '🇧🇩', color: '#006A4E', dark: '#00291E', handle: 'bcbtigercricket' },
-  AFG: { name: 'AFGHANISTAN', short: 'AFG', flag: '🇦🇫', color: '#0057B8', dark: '#00204A', handle: 'afghanistancricketboard' },
-  ZIM: { name: 'ZIMBABWE', short: 'ZIM', flag: '🇿🇼', color: '#D40000', dark: '#4A0000', handle: 'zimbabwecricket' },
+  IND: { name: 'INDIA', short: 'IND', flag: 'ðŸ‡®ðŸ‡³', color: '#0B5ED7', dark: '#041E42', handle: 'indiancricketteam' },
+  AUS: { name: 'AUSTRALIA', short: 'AUS', flag: 'ðŸ‡¦ðŸ‡º', color: '#1B5E20', dark: '#0A290C', handle: 'cricketcomau' },
+  ENG: { name: 'ENGLAND', short: 'ENG', flag: 'ðŸ´ó §ó ¢ó ¥ó ®ó §ó ¿', color: '#1338BE', dark: '#071447', handle: 'englandcricket' },
+  SA:  { name: 'SOUTH AFRICA', short: 'SA', flag: 'ðŸ‡¿ðŸ‡¦', color: '#006847', dark: '#00261A', handle: 'proteasmen' },
+  NZ:  { name: 'NEW ZEALAND', short: 'NZ', flag: 'ðŸ‡³ðŸ‡¿', color: '#1F2937', dark: '#030712', handle: 'blackcapsnz' },
+  PAK: { name: 'PAKISTAN', short: 'PAK', flag: 'ðŸ‡µðŸ‡°', color: '#01411C', dark: '#001A0B', handle: 'therealpcb' },
+  SL:  { name: 'SRI LANKA', short: 'SL', flag: 'ðŸ‡±ðŸ‡°', color: '#0F2B6B', dark: '#05102B', handle: 'officialslc' },
+  WI:  { name: 'WEST INDIES', short: 'WI', flag: 'ðŸï¸', color: '#7B001C', dark: '#2E000A', handle: 'windiescricket' },
+  BAN: { name: 'BANGLADESH', short: 'BAN', flag: 'ðŸ‡§ðŸ‡©', color: '#006A4E', dark: '#00291E', handle: 'bcbtigercricket' },
+  AFG: { name: 'AFGHANISTAN', short: 'AFG', flag: 'ðŸ‡¦ðŸ‡«', color: '#0057B8', dark: '#00204A', handle: 'afghanistancricketboard' },
+  ZIM: { name: 'ZIMBABWE', short: 'ZIM', flag: 'ðŸ‡¿ðŸ‡¼', color: '#D40000', dark: '#4A0000', handle: 'zimbabwecricket' },
 };
 
 function getPostedIds() {
@@ -96,12 +97,43 @@ function formatSeriesStatus(match) {
   const wB = Number(match.seriesWinsB ?? 0);
   const total = Number(match.seriesLength || 0);
   const prefix = total ? `${total}-MATCH SERIES ` : 'SERIES ';
-  if (wA === wB) return `${prefix}LEVEL ${wA}–${wB}`;
-  if (wA > wB) return `${teamA} LEADS ${prefix}${wA}–${wB}`;
-  return `${teamB} LEADS ${prefix}${wB}–${wA}`;
+  if (wA === wB) return `${prefix}LEVEL ${wA}â€“${wB}`;
+  if (wA > wB) return `${teamA} LEADS ${prefix}${wA}â€“${wB}`;
+  return `${teamB} LEADS ${prefix}${wB}â€“${wA}`;
 }
 
 // Fetch celebration/match photo or player jersey portrait
+async function verifyPlayerImage(dataUri, playerName, teamName) {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) return true; // skip only if key missing
+  try {
+    const m = dataUri.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+    if (!m) return false;
+    const ai = new GoogleGenAI({ apiKey });
+    const res = await ai.models.generateContent({
+      model: 'gemini-3.5-flash-lite',
+      contents: [
+        { inlineData: { mimeType: m[1], data: m[2] } },
+        `Does this image clearly show cricketer ${playerName} or a ${teamName} cricket match/celebration? Return match=false for cartoons, cakes, birthday parties, unrelated people, or random graphics.`,
+      ],
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: { match: { type: Type.BOOLEAN }, reason: { type: Type.STRING } },
+          required: ['match', 'reason'],
+        },
+      },
+    });
+    const verdict = JSON.parse(res.text || '{}');
+    if (!verdict.match) console.log(`[Vision] Rejected candidate: ${verdict.reason}`);
+    return Boolean(verdict.match);
+  } catch (err) {
+    console.warn(`[Vision] Check skipped: ${err.message}`);
+    return true;
+  }
+}
+
 async function fetchHeroImage(browser, { winningTeam, topPerformerName, format = 'T20I' }) {
   const page = await browser.newPage({
     viewport: { width: 1280, height: 900 },
@@ -109,7 +141,7 @@ async function fetchHeroImage(browser, { winningTeam, topPerformerName, format =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
   });
   try {
-    const q = `${topPerformerName} ${winningTeam?.name || ''} cricket ${format} celebration photo`;
+    const q = `${topPerformerName} ${winningTeam?.name || ''} cricket ${format} match photo`;
     console.log(`[Image] Searching: "${q}"`);
     await page.goto(
       `https://www.bing.com/images/search?q=${encodeURIComponent(q)}&qft=+filterui:imagesize-large&form=IRFLTR`,
@@ -117,24 +149,42 @@ async function fetchHeroImage(browser, { winningTeam, topPerformerName, format =
     );
     await page.waitForTimeout(1800);
 
-    const urls = await page.evaluate(() =>
+    const tokens = topPerformerName.toLowerCase().split(/\s+/).filter((t) => t.length >= 3);
+    const candidates = await page.evaluate(() =>
       Array.from(document.querySelectorAll('a.iusc'))
-        .slice(0, 6)
+        .slice(0, 12)
         .map((a) => {
-          try { return JSON.parse(a.getAttribute('m') || '{}').murl || ''; } catch { return ''; }
+          try {
+            const meta = JSON.parse(a.getAttribute('m') || '{}');
+            return { url: meta.murl || '', title: a.getAttribute('aria-label') || meta.t || '' };
+          } catch { return { url: '', title: '' }; }
         })
-        .filter((u) => u.startsWith('http'))
+        .filter((c) => c.url.startsWith('http'))
     );
 
-    for (const u of urls) {
+    // Filter out party/cartoon junk and rank tiles that mention the player or cricket
+    const filtered = candidates
+      .filter((c) => !/cake|birthday|party|shimmer|cartoon|decor|wallpaper|meme|drawing/i.test(`${c.title} ${c.url}`))
+      .sort((a, b) => {
+        const score = (x) =>
+          tokens.filter((t) => x.title.toLowerCase().includes(t)).length * 2 +
+          (/cricket|jersey|match|stadium|century/i.test(x.title) ? 1 : 0);
+        return score(b) - score(a);
+      });
+
+    for (const item of filtered.slice(0, 4)) {
       try {
-        const res = await page.request.get(u, { timeout: 9000 });
+        const res = await page.request.get(item.url, { timeout: 9000 });
         if (!res.ok()) continue;
         const ct = res.headers()['content-type'] || '';
         if (!ct.startsWith('image/')) continue;
         const buf = await res.body();
         if (buf.length < 35000) continue;
-        return `data:${ct.split(';')[0]};base64,${buf.toString('base64')}`;
+        const dataUri = `data:${ct.split(';')[0]};base64,${buf.toString('base64')}`;
+        if (await verifyPlayerImage(dataUri, topPerformerName, winningTeam?.name || 'cricket')) {
+          console.log(`[Image] Verified photo: "${item.title}"`);
+          return dataUri;
+        }
       } catch {}
     }
   } finally {
@@ -142,7 +192,6 @@ async function fetchHeroImage(browser, { winningTeam, topPerformerName, format =
   }
   return '';
 }
-
 // Render 1080x1350 International Match Result Card (Blue & Gold glassmorphic scoreboard)
 async function renderIntlCard(browser, match, heroDataUri, topPerformer, outPath = OUT_JPG) {
   const teamA = INTL_TEAMS[match.teamA] || { name: match.teamA, short: match.teamA, flag: '', color: '#0B5ED7', dark: '#041E42' };
@@ -383,7 +432,7 @@ async function renderIntlCard(browser, match, heroDataUri, topPerformer, outPath
 <body>
   <div class="bg-stadium"></div>
   <div class="top-header">
-    <div class="series-title">${match.seriesTitle || `${teamA.name} VS ${teamB.name} • ${match.format || 'T20I'} SERIES`}</div>
+    <div class="series-title">${match.seriesTitle || `${teamA.name} VS ${teamB.name} â€¢ ${match.format || 'T20I'} SERIES`}</div>
     <div class="completed-pill">MATCH COMPLETED</div>
   </div>
   <div class="title-wrap">
@@ -393,28 +442,28 @@ async function renderIntlCard(browser, match, heroDataUri, topPerformer, outPath
   <div class="hero-stage">
     ${heroDataUri ? `<img class="hero-img" src="${heroDataUri}" />` : ''}
   </div>
-  <div class="perf-pill">BEST PERFORMER: ${topPerformer.name.toUpperCase()} • ${topPerformer.statLine} (${topPerformer.points} PTS)</div>
+  <div class="perf-pill">BEST PERFORMER: ${topPerformer.name.toUpperCase()} â€¢ ${topPerformer.statLine} (${topPerformer.points} PTS)</div>
   <div class="meta-bar">
-    ${match.matchLabel || match.format || 'T20I'} &nbsp;•&nbsp; ${match.venue || ''} <span class="meta-dot">●</span> MATCH COMPLETED
+    ${match.matchLabel || match.format || 'T20I'} &nbsp;â€¢&nbsp; ${match.venue || ''} <span class="meta-dot">â—</span> MATCH COMPLETED
   </div>
   <div class="scoreboard-card">
     <div class="team-col">
       <div class="team-head"><span class="flag">${teamA.flag}</span><span class="team-code">${teamA.short}</span></div>
       <div class="team-sub">${teamA.name}</div>
       <div class="score">${String(match.scoreA).replace('/', '<span class="score-slash">/</span>')}</div>
-      <div class="overs-crr">${match.oversA} OVERS${crrA ? ` • CRR ${crrA}` : ''}</div>
+      <div class="overs-crr">${match.oversA} OVERS${crrA ? ` â€¢ CRR ${crrA}` : ''}</div>
     </div>
     <div class="vs-circle">VS</div>
     <div class="team-col">
       <div class="team-head"><span class="flag">${teamB.flag}</span><span class="team-code">${teamB.short}</span></div>
       <div class="team-sub">${teamB.name}</div>
       <div class="score">${String(match.scoreB).replace('/', '<span class="score-slash">/</span>')}</div>
-      <div class="overs-crr">${match.oversB} OVERS${crrB ? ` • CRR ${crrB}` : ''}</div>
+      <div class="overs-crr">${match.oversB} OVERS${crrB ? ` â€¢ CRR ${crrB}` : ''}</div>
     </div>
   </div>
   <div class="winner-ribbon">${winner.name} ${match.resultText}</div>
   <div class="series-strip">${seriesLine}</div>
-  <div class="footer">eviwibe.com &nbsp;•&nbsp; exoticniche.com</div>
+  <div class="footer">eviwibe.com &nbsp;â€¢&nbsp; exoticniche.com</div>
 </body>
 </html>`;
 
@@ -436,10 +485,10 @@ function buildCaption(match, topPerformer) {
   const fmtTag = (match.format || 't20i').toLowerCase();
 
   return (
-    `${winner.name} ${match.resultText}! 🔥\n` +
+    `${winner.name} ${match.resultText}! ðŸ”¥\n` +
     `${teamA.short}: ${match.scoreA} (${match.oversA}) vs ${teamB.short}: ${match.scoreB} (${match.oversB})\n` +
     `${seriesLine}\n` +
-    `Best Performer: ${topPerformer.name} — ${topPerformer.statLine} (${topPerformer.points} pts) ⭐\n\n` +
+    `Best Performer: ${topPerformer.name} â€” ${topPerformer.statLine} (${topPerformer.points} pts) â­\n\n` +
     `Drop your thoughts on the match below! ${handles}\n\n` +
     `#${teamA.short.toLowerCase()}vs${teamB.short.toLowerCase()} #${fmtTag} #${teamA.short.toLowerCase()} #${teamB.short.toLowerCase()} ` +
     `#teamindia #indiancricket #cricket #cricketnews #matchresult #internationalcricket ` +
@@ -481,7 +530,7 @@ async function publishToInstagram(imagePath, caption) {
 async function main() {
   const rawPayload = (process.env.INTL_MATCH_JSON || '').trim();
   if (!rawPayload) {
-    console.log('No INTL_MATCH_JSON provided — ready for international match results.');
+    console.log('No INTL_MATCH_JSON provided â€” ready for international match results.');
     return;
   }
 
