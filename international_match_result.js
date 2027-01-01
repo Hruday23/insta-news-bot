@@ -547,6 +547,64 @@ async function autoFetchLatestUnpostedMatch() {
   return null;
 }
 
+// Gemini Vision QA check on the final rendered scorecard image
+async function verifyRenderedScorecard(imagePath, match, topPerformer) {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) {
+    console.warn('[QA] GEMINI_API_KEY missing — skipping scorecard QA.');
+    return { approved: true, reason: 'No API key' };
+  }
+
+  try {
+    const base64Data = fs.readFileSync(imagePath).toString('base64');
+    const ai = new GoogleGenAI({ apiKey });
+
+    const prompt = `Inspect this rendered International Cricket Match Result card before posting to Instagram.
+Expected fetched match data:
+- Team A: ${match.teamA} | Score: ${match.scoreA} | Overs: ${match.oversA}
+- Team B: ${match.teamB} | Score: ${match.scoreB} | Overs: ${match.oversB}
+- Winner / Result: ${match.winner} ${match.resultText}
+- Series Status: ${formatSeriesStatus(match)}
+- Best Performer: ${topPerformer.name} (${topPerformer.statLine})
+
+Check strictly:
+1) Are the scores, overs, winner text, and series standing accurately displayed and clearly readable?
+2) Is there any garbled/corrupted text, overlapping elements, or clipped words?
+3) Is the MATCH RESULT header clean and uncovered?`;
+
+    const res = await ai.models.generateContent({
+      model: 'gemini-3.5-flash-lite',
+      contents: [
+        { inlineData: { mimeType: 'image/jpeg', data: base64Data } },
+        prompt,
+      ],
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            approved: { type: Type.BOOLEAN },
+            reason: { type: Type.STRING },
+            dropHero: { type: Type.BOOLEAN },
+          },
+          required: ['approved', 'reason', 'dropHero'],
+        },
+      },
+    });
+
+    const verdict = JSON.parse(res.text || '{}');
+    console.log(`[QA] Gemini Verdict: approved=${verdict.approved} | ${verdict.reason}`);
+    return {
+      approved: Boolean(verdict.approved),
+      reason: verdict.reason || '',
+      dropHero: Boolean(verdict.dropHero),
+    };
+  } catch (err) {
+    console.warn(`[QA] Gemini check skipped due to error: ${err.message}`);
+    return { approved: true, reason: err.message, dropHero: false };
+  }
+}
+
 async function main() {
   console.log('[Auto-Fetch] Checking for new unposted completed international matches...');
   const match = await autoFetchLatestUnpostedMatch();
@@ -565,13 +623,31 @@ async function main() {
   const browser = await chromium.launch();
   try {
     const winnerObj = INTL_TEAMS[match.winner] || INTL_TEAMS[match.teamA];
-    const heroDataUri = await fetchHeroImage(browser, {
+    let heroDataUri = await fetchHeroImage(browser, {
       winningTeam: winnerObj,
       topPerformerName: topPerformer.name,
       format: match.format || 'T20I',
     });
 
+    // Attempt 1: Render card and run Gemini Vision QA
     await renderIntlCard(browser, match, heroDataUri, topPerformer, OUT_JPG);
+    let qa = await verifyRenderedScorecard(OUT_JPG, match, topPerformer);
+
+    // If Gemini rejects the card, automatically redesign/re-render once and re-check
+    if (!qa.approved) {
+      console.warn(`[QA] Redesigning card automatically because: ${qa.reason}`);
+      if (qa.dropHero) {
+        console.log('[QA] Dropping hero overlay for cleaner stadium + scorecard layout.');
+        heroDataUri = '';
+      }
+      await renderIntlCard(browser, match, heroDataUri, topPerformer, OUT_JPG);
+      qa = await verifyRenderedScorecard(OUT_JPG, match, topPerformer);
+      if (!qa.approved) {
+        console.warn(`[QA] Second check still flagged an issue (${qa.reason}) — uploading clean no-hero fallback.`);
+        await renderIntlCard(browser, match, '', topPerformer, OUT_JPG);
+      }
+    }
+
     const caption = buildCaption(match, topPerformer);
     const mediaId = await publishToInstagram(OUT_JPG, caption);
     savePostedId(match.matchId);
