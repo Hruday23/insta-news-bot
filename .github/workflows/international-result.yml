@@ -1,14 +1,12 @@
 name: International Match Result Poster
 
 on:
+  schedule:
+    # Auto-check every 30 mins
+    - cron: '*/30 * * * *'
   repository_dispatch:
     types: [intl-match-result]
   workflow_dispatch:
-    inputs:
-      match_json:
-        description: "International match JSON payload"
-        required: true
-        type: string
 
 permissions:
   contents: write
@@ -27,15 +25,15 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
 
-      - name: Render and publish international match result
+      - name: Auto-fetch and publish international match result
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
           CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
           CLOUDINARY_API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
           CLOUDINARY_API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
-          INTL_MATCH_JSON: ${{ github.event.client_payload.match_json || inputs.match_json }}
         run: node international_match_result.js
 
       - name: Commit posted-international.json

@@ -548,22 +548,14 @@ async function autoFetchLatestUnpostedMatch() {
 }
 
 async function main() {
-  const rawPayload = (process.env.INTL_MATCH_JSON || '').trim();
-  let match = null;
-
-  if (rawPayload) {
-    console.log('[Mode] Manual JSON payload provided.');
-    match = JSON.parse(rawPayload);
-  } else {
-    console.log('[Mode] No JSON provided — running auto-fetch for unposted international results.');
-    match = await autoFetchLatestUnpostedMatch();
-    if (!match) {
-      console.log('[Auto-Fetch] No new unposted completed international matches right now.');
-      return;
-    }
-    console.log(`[Auto-Fetch] Found unposted match: ${match.matchId} (${match.teamA} vs ${match.teamB})`);
+  console.log('[Auto-Fetch] Checking for new unposted completed international matches...');
+  const match = await autoFetchLatestUnpostedMatch();
+  if (!match) {
+    console.log('[Auto-Fetch] No new unposted completed international matches right now.');
+    return;
   }
 
+  console.log(`[Auto-Fetch] Found unposted match: ${match.matchId} (${match.teamA} vs ${match.teamB})`);
   if (getPostedIds().includes(match.matchId)) {
     console.log(`[Skip] Match ${match.matchId} already posted.`);
     return;
