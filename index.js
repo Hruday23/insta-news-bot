@@ -1374,7 +1374,7 @@ async function renderTransparentReelGraphicsPng(
         const fadeMid = Math.max(64, textTopPercent - 2).toFixed(1);
         const solidBlack = Math.max(68, textTopPercent + 3).toFixed(1);
 
-        grad.style.background = `linear-gradient(
+        if (grad) grad.style.background = `linear-gradient(
           180deg,
           rgba(0, 0, 0, 0) 0%,
           rgba(0, 0, 0, 0) ${fadeStart}%,
@@ -1571,7 +1571,7 @@ async function renderNewsCard(browser, { cardHeadline, cardSummary, articleImage
         const fadeMid = Math.max(46, textTopPercent - 6).toFixed(1);
         const solidBlack = Math.max(52, textTopPercent + 1).toFixed(1);
 
-        grad.style.background = `linear-gradient(
+        if (grad) grad.style.background = `linear-gradient(
           180deg,
           rgba(0, 0, 0, 0.12) 0%,
           rgba(0, 0, 0, 0) 25%,
